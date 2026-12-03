@@ -4,7 +4,7 @@
 //   pnpm dlx tsx scripts/d1-cost.ts --inflate 1624  # one new account publishes one mini-app 1,624 times
 //     --distinct     # ... 1,624 different mini-apps instead
 //     --label spam   # ... and its account carries this label
-//     --cap          # ... then the cron's cap runs (`server/contrail/cap.ts`)
+//   --cap            # the cron's cap runs first (`server/contrail/cap.ts`), after any flood
 //   pnpm dlx tsx scripts/d1-cost.ts --no-index      # without the app's own indexes
 import { Contrail, createIngestEvent, ingestRecords } from '@atmo-dev/contrail';
 import { cpSync, mkdtempSync, rmSync } from 'node:fs';
@@ -114,15 +114,16 @@ if (inflate) {
 	});
 	for (let i = 0; i < events.length; i += 200)
 		await ingestRecords(env.DB, events.slice(i, i + 200), contrail.config);
-	if (capped) {
-		let removed = 0;
-		for (;;) {
-			const run = await capIndex(env.DB, contrail.config, { log: { warn: () => {} } });
-			if (!run.removed.length) break;
-			removed += run.removed.length;
-		}
-		console.log(`The cap removed ${removed} records.`);
+}
+
+if (capped) {
+	let removed = 0;
+	for (;;) {
+		const run = await capIndex(env.DB, contrail.config, { log: { warn: () => {} } });
+		if (!run.removed.length) break;
+		removed += run.removed.length;
 	}
+	console.log(`The cap removed ${removed} records.`);
 }
 
 const index = {
