@@ -12,6 +12,13 @@ import type { RequestHandler } from './$types';
  * with the reference that server gave; the browser checks that it names the bytes it sent.
  * Nothing is kept here.
  */
+/**
+ * Uploads this isolate holds at once. Each holds up to 10 MiB while it arrives, and about as
+ * much again while it is sent on: four stay well inside a Worker's 128 MB.
+ */
+const MAX_IN_FLIGHT = 4;
+let inFlight = 0;
+
 export const POST: RequestHandler = async ({ request, url }) => {
 	// Only this site's own pages upload. (A cross-site page could not send this content type
 	// without a preflight, nor the session cookie; this says so outright.)
@@ -23,14 +30,24 @@ export const POST: RequestHandler = async ({ request, url }) => {
 	if (await overLimit('UPLOAD_LIMIT', repo.did))
 		error(429, 'Too many files at once. Try again in a minute.');
 	if (!(await repo.can('publish'))) error(403, 'Publishing needs your permission first.');
-	let bytes: Uint8Array;
+	if (inFlight >= MAX_IN_FLIGHT)
+		return Response.json(
+			{ message: 'Busy. Trying again in a moment.' },
+			{ status: 503, headers: { 'retry-after': '2', 'cache-control': 'no-store' } }
+		);
+	inFlight++;
 	try {
-		bytes = await readBody(request, MAX_FILE_BYTES);
-	} catch (cause) {
-		if (!(cause instanceof BodyError)) throw cause;
-		error(cause.status, cause.status === 413 ? 'A file can be 10 MiB at most.' : cause.message);
+		let bytes: Uint8Array;
+		try {
+			bytes = await readBody(request, MAX_FILE_BYTES);
+		} catch (cause) {
+			if (!(cause instanceof BodyError)) throw cause;
+			error(cause.status, cause.status === 413 ? 'A file can be 10 MiB at most.' : cause.message);
+		}
+		const blob = await repo.upload(bytes);
+		if (!isBlobRef(blob)) error(502, 'Your account server did not store the file.');
+		return json(blob, { headers: { 'cache-control': 'no-store' } });
+	} finally {
+		inFlight--;
 	}
-	const blob = await repo.upload(bytes);
-	if (!isBlobRef(blob)) error(502, 'Your account server did not store the file.');
-	return json(blob, { headers: { 'cache-control': 'no-store' } });
 };

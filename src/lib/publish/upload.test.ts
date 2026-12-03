@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fileCid, type BlobRef } from './record.js';
-import { uploadAll, type Pending } from './upload.js';
+import { sendToAccount, uploadAll, type Pending } from './upload.js';
 
 const bytesOf = (text: string) => new TextEncoder().encode(text);
 const file = (resource: string, text: string): Pending => ({
@@ -132,5 +132,31 @@ describe('uploading a mini-app’s files', () => {
 		const files = Array.from({ length: 10 }, (_, i) => file(`/f${i}.js`, `file ${i}`));
 		await uploadAll(files, new Map(), { send });
 		expect(most).toBe(3);
+	});
+});
+
+describe('sending one file', () => {
+	it('waits out a busy server as it asks, and gives up on anything else', async () => {
+		vi.useFakeTimers();
+		try {
+			const answers = [
+				new Response('{}', { status: 503, headers: { 'retry-after': '2' } }),
+				Response.json({ ok: 1 })
+			];
+			const fetcher = vi.fn(async () => answers.shift()!);
+			vi.stubGlobal('fetch', fetcher);
+			const sent = sendToAccount(bytesOf('page'));
+			await vi.advanceTimersByTimeAsync(2000);
+			expect(await sent).toEqual({ ok: 1 });
+			expect(fetcher).toHaveBeenCalledTimes(2);
+			vi.stubGlobal(
+				'fetch',
+				vi.fn(async () => Response.json({ message: 'Too many files' }, { status: 429 }))
+			);
+			await expect(sendToAccount(bytesOf('page'))).rejects.toThrow('Too many files');
+		} finally {
+			vi.useRealTimers();
+			vi.unstubAllGlobals();
+		}
 	});
 });

@@ -13,18 +13,30 @@ export type Progress = { files: number; bytes: number; reused: number };
 
 type Send = (bytes: Uint8Array) => Promise<unknown>;
 
-/** The app's own upload endpoint: the request body is the file. */
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * The app's own upload endpoint: the request body is the file. A server busy with other uploads
+ * says how long to wait (503 with Retry-After); that is waited out, a few times.
+ */
 export const sendToAccount: Send = async (bytes) => {
-	const response = await fetch('/api/upload', {
-		method: 'POST',
-		headers: { 'content-type': 'application/octet-stream' },
-		body: bytes as Uint8Array<ArrayBuffer>
-	});
-	if (!response.ok) {
-		const body = (await response.json().catch(() => ({}))) as { message?: string };
-		throw new Error(body.message || `Upload failed (${response.status}).`);
+	for (let attempt = 1; ; attempt++) {
+		const response = await fetch('/api/upload', {
+			method: 'POST',
+			headers: { 'content-type': 'application/octet-stream' },
+			body: bytes as Uint8Array<ArrayBuffer>
+		});
+		const after = Number(response.headers.get('retry-after'));
+		if (response.status === 503 && attempt < 5 && after > 0 && after <= 10) {
+			await wait(after * 1000);
+			continue;
+		}
+		if (!response.ok) {
+			const body = (await response.json().catch(() => ({}))) as { message?: string };
+			throw new Error(body.message || `Upload failed (${response.status}).`);
+		}
+		return response.json();
 	}
-	return response.json();
 };
 
 export const CONCURRENCY = 3;

@@ -28,6 +28,7 @@ vi.mock('#lib/server/repo.js', async () => {
 });
 
 import { env } from 'cloudflare:workers';
+import { readBody } from '#lib/server/body.js';
 import { MAX_FILE_BYTES } from '#lib/site.js';
 import { POST } from './+server.js';
 
@@ -138,6 +139,51 @@ describe('/api/upload', () => {
 		expect(state.uploaded).toHaveLength(0);
 	});
 
+	it('holds at most four uploads at once in one isolate, and says when to try again', async () => {
+		// Four that declare a file and are still sending it.
+		const senders: ReadableStreamDefaultController<Uint8Array>[] = [];
+		const stalled = Array.from({ length: 4 }, () => {
+			const stream = new ReadableStream<Uint8Array>(
+				{ start: (controller) => void senders.push(controller) },
+				{ highWaterMark: 0 }
+			);
+			const request = {
+				headers: new Headers({
+					origin: 'https://apps.atmo.tools',
+					'content-type': 'application/octet-stream',
+					'content-length': '5'
+				}),
+				body: stream
+			} as unknown as Request;
+			return Promise.resolve(
+				POST({ request, url: new URL('https://apps.atmo.tools/api/upload') } as never)
+			);
+		});
+		await new Promise((resolve) => setTimeout(resolve, 10));
+		const fifth = (await POST({
+			request: {
+				headers: new Headers({
+					origin: 'https://apps.atmo.tools',
+					'content-type': 'application/octet-stream',
+					'content-length': '1'
+				}),
+				body: body([bytes(1)]).stream
+			} as unknown as Request,
+			url: new URL('https://apps.atmo.tools/api/upload')
+		} as never)) as Response;
+		expect(fifth.status).toBe(503);
+		expect(fifth.headers.get('retry-after')).toBe('2');
+		// Once they are done, there is room again.
+		for (const sender of senders) {
+			sender.enqueue(bytes(5));
+			sender.close();
+		}
+		expect((await Promise.all(stalled)).map((r) => (r as Response).status)).toEqual([
+			200, 200, 200, 200
+		]);
+		expect((await upload([bytes(1)])).status).toBe(200);
+	});
+
 	it('takes 300 files a minute from one account', async () => {
 		limiter.left = 1;
 		expect((await upload([bytes(1)])).status).toBe(200);
@@ -146,5 +192,26 @@ describe('/api/upload', () => {
 			'did:plc:aaaaaaaaaaaaaaaaaaaaaaaa',
 			'did:plc:aaaaaaaaaaaaaaaaaaaaaaaa'
 		]);
+	});
+});
+
+describe('reading a body', () => {
+	it('gives up on one that does not arrive in time, and cancels it', async () => {
+		let cancelled = false;
+		const request = {
+			headers: new Headers({ 'content-length': '5' }),
+			body: new ReadableStream<Uint8Array>(
+				{ pull() {}, cancel: () => void (cancelled = true) },
+				{ highWaterMark: 0 }
+			)
+		} as unknown as Request;
+		await expect(readBody(request, 10, { timeoutMs: 30 })).rejects.toMatchObject({ status: 408 });
+		expect(cancelled).toBe(true);
+	});
+
+	it('holds what arrived as it arrived, and joins it once', async () => {
+		const { stream } = body([bytes(2), bytes(2), bytes(1)]);
+		const request = { headers: new Headers({ 'content-length': '5' }), body: stream };
+		expect(await readBody(request as unknown as Request, 10)).toEqual(bytes(5));
 	});
 });
