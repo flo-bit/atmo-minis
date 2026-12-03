@@ -33,10 +33,11 @@ async function fromEdge(did: string): Promise<Author | undefined> {
 	}
 }
 
-function keep(author: Author) {
+function keep(author: Author, edge = true) {
 	if (author.state === 'unknown') return;
-	if (held.size > 2000) held.clear();
+	if (held.size > 5000) held.clear();
 	held.set(author.did, { author, at: Date.now() });
+	if (!edge) return;
 	void edgeCache()
 		?.put(
 			cacheKey(author.did),
@@ -94,13 +95,22 @@ async function ask(dids: string[], fetcher: Fetch): Promise<Map<string, Author>>
 	return found;
 }
 
+/** Requests to Bluesky's API at once: a Worker holds six connections open at a time. */
+const CONCURRENCY = 6;
+
 /**
- * Every DID gets an answer. At most `maxRequests` requests are made (25 accounts each); what
- * is left over is `unknown`, and so covered, until a later request has looked it up.
+ * Every DID gets an answer. At most `maxRequests` requests are made (25 accounts each), six at
+ * a time; what is left over is `unknown`, and so covered, until a later request has looked it
+ * up. `edge: false` leaves the Cache API out (a match and a put for each account, and a Worker
+ * may make 1,000 such calls a request): for the cron's lookups of many accounts at once.
  */
 export async function loadAuthors(
 	dids: readonly string[],
-	{ fetch: fetcher = fetch, maxRequests = 4 }: { fetch?: Fetch; maxRequests?: number } = {}
+	{
+		fetch: fetcher = fetch,
+		maxRequests = 4,
+		edge = true
+	}: { fetch?: Fetch; maxRequests?: number; edge?: boolean } = {}
 ): Promise<Map<string, Author>> {
 	const result = new Map<string, Author>();
 	const missing: string[] = [];
@@ -114,27 +124,32 @@ export async function loadAuthors(
 		if (cached && now - cached.at < TTL_MS) result.set(did, cached.author);
 		else missing.push(did);
 	}
-	await Promise.all(
-		missing.map(async (did) => {
-			const author = await fromEdge(did);
-			if (author) {
-				result.set(did, author);
-				held.set(did, { author, at: now });
-			}
-		})
-	);
+	// Only the accounts that could still be asked for are looked for at the edge.
+	if (edge)
+		await Promise.all(
+			missing.slice(0, maxRequests * BATCH).map(async (did) => {
+				const author = await fromEdge(did);
+				if (author) {
+					result.set(did, author);
+					held.set(did, { author, at: now });
+				}
+			})
+		);
 	const wanted = missing.filter((did) => !result.has(did));
 	const batches: string[][] = [];
 	for (let i = 0; i < wanted.length; i += BATCH) batches.push(wanted.slice(i, i + BATCH));
+	for (const batch of batches.slice(maxRequests))
+		for (const did of batch) result.set(did, { did, state: 'unknown' });
+	const asked = batches.slice(0, maxRequests);
+	let next = 0;
 	await Promise.all(
-		batches.map(async (batch, index) => {
-			const answers =
-				index < maxRequests
-					? await ask(batch, fetcher)
-					: new Map(batch.map((did) => [did, { did, state: 'unknown' } as Author]));
-			for (const [did, author] of answers) {
-				result.set(did, author);
-				keep(author);
+		Array.from({ length: Math.min(CONCURRENCY, asked.length) }, async () => {
+			while (next < asked.length) {
+				const answers = await ask(asked[next++], fetcher);
+				for (const [did, author] of answers) {
+					result.set(did, author);
+					keep(author, edge);
+				}
 			}
 		})
 	);

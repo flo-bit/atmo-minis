@@ -141,6 +141,44 @@ describe('who published a mini-app', () => {
 		expect(states.filter((s) => s === 'unknown')).toHaveLength(10);
 	});
 
+	it('asks six at a time; with edge off, never touches the Cache API', async () => {
+		const calls = { match: 0, put: 0 };
+		vi.stubGlobal('caches', {
+			default: {
+				match: async () => void calls.match++,
+				put: async () => void calls.put++
+			}
+		});
+		const b32 = (n: number) =>
+			Array.from({ length: 3 }, (_, k) => 'abcdefghijklmnopqrstuvwxyz234567'[(n >> (5 * k)) & 31]);
+		const dids = Array.from(
+			{ length: 1100 },
+			(_, i) => `did:plc:${b32(i).join('').padStart(24, 'a')}`
+		);
+		let open = 0;
+		let most = 0;
+		const fetcher = vi.fn<typeof fetch>(async (input) => {
+			most = Math.max(most, ++open);
+			await new Promise((done) => setTimeout(done, 1));
+			open--;
+			const asked = new URL(String(input)).searchParams.getAll('actors');
+			return Response.json({ profiles: asked.map((d) => ({ did: d, handle: 'x.test' })) });
+		});
+		try {
+			const authors = await loadAuthors(dids, { fetch: fetcher, maxRequests: 40, edge: false });
+			expect(fetcher).toHaveBeenCalledTimes(40);
+			expect(most).toBe(6);
+			expect([...authors.values()].filter((a) => a.state === 'known')).toHaveLength(1000);
+			expect(calls).toEqual({ match: 0, put: 0 });
+			// With the edge, only those that could be asked for are looked for there.
+			forgetAuthors();
+			await loadAuthors(dids, { fetch: fetcher, maxRequests: 2 });
+			expect(calls.match).toBe(50);
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
+
 	it('an account without a working handle is named by its DID', async () => {
 		const fetcher = answering([profile('alice', { handle: 'handle.invalid' })]);
 		const author = (await loadAuthors([did('alice')], { fetch: fetcher })).get(did('alice'));

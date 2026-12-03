@@ -110,8 +110,9 @@ removes whatever `EXCLUDED_DIDS` and `HIDDEN_TILES` name (their install records 
 `src/lib/server/contrail/trending.ts`. Contrail's install counts are all-time (Top). Trending is
 what accounts installed lately, so a new mini-app people are installing now rises above old
 totals. Every ten minutes, after the cap, the cron ranks it into a small table of the app's own
-(`app_trending`: rank, mini-app, accounts; at most 200 rows, made with the app's indexes, no
-migration), and Home and `listTrending` read that table, never the install records.
+(`app_trending`: rank, mini-app, accounts; at most 200 rows, made with the app's indexes and
+`app_state`, which says when it was ranked; no migration), and Home and `listTrending` read that
+table, never the install records.
 
 - **Window:** installs of the last 7 days, each weighing half as much a day older (a one-day
   half-life). With only the window, Trending today would be Top: every install in the index is
@@ -121,7 +122,10 @@ migration), and Home and `listTrending` read that table, never the install recor
   device's record of an earlier install is not a new install). Not the author's own installs.
   Not an account the index hides (a moderator's takedown; `EXCLUDED_DIDS` lose their install
   records to the cap), labelled spam or the like, or hidden. Installing accounts are looked up on
-  Bluesky's API as authors are (200 a run, kept five minutes): one made less than a week before
+  Bluesky's API as authors are: up to 1,000 a run (40 requests of 25, six at a time, out of the
+  10,000 subrequests a paid Worker may make), kept five minutes in the isolate and not through
+  the Cache API (1,000 calls a request), those who installed what ranks highest first. One made
+  less than a week before
   it installed weighs a quarter, as does one the API does not show (not on Bluesky, or taken
   down there) or one that could not be looked up. An account that installed more than ten
   mini-apps in the window has its weight spread over all of them.
@@ -132,16 +136,23 @@ migration), and Home and `listTrending` read that table, never the install recor
   than when it saw the record (stream, backfill or notify), so a backdated install only counts
   less, and a future date counts as now. For backfilled records that is their own `createdAt`,
   so a fresh backfill ranks the same as the live index.
-- **Moderation** of the mini-apps is the lists' own, as for Top: what `listed()` leaves out
-  (older copies, the operator's lists, takedowns) is left out by the query that reads the table,
-  labels by `verdict`, and the cap removes what it removes. The table may hold what a list then
-  leaves out; that costs a few rows read.
+- **Only what the index shows is ranked,** each mini-app under its newest copy: installs of a
+  republished mini-app's older records count for the copy lists show (Top still counts each
+  record's own), and an install of an address nobody published, or of a deleted or taken-down
+  mini-app, takes no place in the table.
+- **Moderation** of the mini-apps is otherwise the lists' own, as for Top: what `listed()` leaves
+  out (the operator's lists) is left out by the query that reads the table, labels by `verdict`,
+  and the cap removes what it removes. The table may hold what a list then leaves out; that costs
+  a few rows read.
 - **What is left:** a ring of a few hundred older, unlabelled accounts that all install one
   mini-app can still put it on top for a week; that is a takedown (of the mini-app or the
   accounts). Accounts that are not on Bluesky (most mu users' are) cannot be told apart from
-  fresh ones, so they weigh a quarter. More than 200 installing accounts in a week all count, but
-  those beyond the first 200 a run are not looked up and weigh a quarter. Ranked every ten
-  minutes (the edge keeps answers five more), so a new trend shows within fifteen.
+  fresh ones, so they weigh a quarter. More than 1,000 installing accounts in a week all count,
+  but those beyond the first 1,000 a run are not looked up and weigh a quarter. When Bluesky's
+  API is down every installer weighs a quarter, so the order holds. Uninstalling and installing
+  again makes an account's install new again (once, at most a full weight). Ranked every ten
+  minutes (the edge keeps answers five more), so a new trend shows within fifteen; a cursor kept
+  across a new ranking can skip or repeat a mini-app (Show more drops repeats).
 
 Profiles are not indexed (`profiles: []`): handles, avatars and labels are read from Bluesky's
 API when needed, so the profile traffic of the whole network does not pass through the index.
@@ -170,11 +181,15 @@ price for at most ten minutes, until the next capping run. Trending's flood colu
 fresh accounts installing the flood's mini-apps (`--installs 2000`): its lists do not grow with
 installs or records.
 
-Ranking Trending (each ten minutes, and once on any minute while the table is empty) reads about
-three rows for each install record of the last week, by Contrail's time index: about 1,050 today,
-about 7,100 with 2,000 more installs in the week, and nothing else grows it. It writes the table (one
-row a ranked mini-app, 44 today) only when the order or a count changed. On other minutes the
-cron reads one row to see that the table is not empty. The list filtered by the rarest
+Ranking Trending (each ten minutes, and on any minute when it has not run for ten, as right
+after the deploy that makes its table) reads about three rows for each install record of the
+last week (Contrail's time index, and `idx_install_did_subject` for an account's earlier
+install of the same mini-app: one row, however many older installs the mini-app has), and a few
+for each mini-app installed that week: about 1,550 today, 3,050 after 5,000 accounts installed
+one mini-app weeks ago and 500 of them again this week (`--old-installs 5000`; 2.56 million
+without that index), 7,600 with 2,000 more installs in the week (`--installs 2000`). It writes
+when it ran (one row), and the table (one row a ranked mini-app, 44 today) only when the order
+or a count changed. On other minutes the cron reads one row to see whether it is due. The list filtered by the rarest
 category passes over the whole index, so its cost grows with the index, by about four rows a
 record.
 
