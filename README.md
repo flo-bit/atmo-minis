@@ -58,18 +58,18 @@ pnpm dlx tsx scripts/d1-cost.ts --inflate 1624 [--distinct] [--label spam] [--ca
 
 ## Routes
 
-| Route                                  | Shows                                                  |
-| -------------------------------------- | ------------------------------------------------------ |
-| `/`                                    | Popular (by installs) and New                          |
-| `/app/{did}/{rkey}`                    | A mini-app: play, install, share, report; edit, delete |
-| `/app/{did}/{rkey}/edit`               | Changing your own mini-app                             |
-| `/profile/{handle or did}`             | An account's mini-apps                                 |
-| `/search?q=&category=`                 | Search by name and description, categories as a filter |
-| `/library`                             | The mini-apps you installed                            |
-| `/new`                                 | Publishing a mini-app                                  |
-| `/terms`, `/privacy`, `/imprint`       | Legal pages                                            |
-| `/xrpc/tools.atmo.apps.*`              | The public API                                         |
-| `/api/upload`, `/api/cron`, `/oauth/*` | Uploading a file, scheduled ingestion, sign-in         |
+| Route                                  | Shows                                                                         |
+| -------------------------------------- | ----------------------------------------------------------------------------- |
+| `/`                                    | Popular (by installs) and New                                                 |
+| `/app/{did}/{rkey}`                    | A mini-app: play, install, share, post, copy its at-URI, report; edit, delete |
+| `/app/{did}/{rkey}/edit`               | Changing your own mini-app                                                    |
+| `/profile/{handle or did}`             | An account's mini-apps                                                        |
+| `/search?q=&category=`                 | Search by name and description, categories as a filter                        |
+| `/library`                             | The mini-apps you installed                                                   |
+| `/new`                                 | Publishing a mini-app                                                         |
+| `/terms`, `/privacy`, `/imprint`       | Legal pages                                                                   |
+| `/xrpc/tools.atmo.apps.*`              | The public API                                                                |
+| `/api/upload`, `/api/cron`, `/oauth/*` | Uploading a file, scheduled ingestion, sign-in                                |
 
 A mini-app's address names its account by DID (a handle can change hands); a handle in its
 place redirects.

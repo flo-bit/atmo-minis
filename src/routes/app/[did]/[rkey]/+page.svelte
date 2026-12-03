@@ -8,6 +8,7 @@
 	import { deleteTile } from '#lib/apps.remote.js';
 	import { reauthOf, signInAgain } from '#lib/auth.js';
 	import AppIcon from '#lib/components/AppIcon.svelte';
+	import CopyUri from '#lib/components/CopyUri.svelte';
 	import InstallButton from '#lib/components/InstallButton.svelte';
 	import PostButton from '#lib/components/PostButton.svelte';
 	import ReportModal from '#lib/components/ReportModal.svelte';
@@ -131,6 +132,7 @@
 					<Icon img={Flag} size={18} /> Report
 				</Button>
 			{/if}
+			<CopyUri uri={tile.uri} />
 		</div>
 
 		{#if pointer}
