@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { Button } from '@atmo-dev/kit';
 	import { moreTiles } from '../apps.remote.js';
-	import type { Listed } from '../server/tiles.js';
+	import type { Listed, Sort } from '../server/tiles.js';
 	import TileCard from './TileCard.svelte';
 
 	type Page = { tiles: Listed[]; cursor?: string; incomplete?: boolean };
@@ -14,7 +14,7 @@
 		empty = 'Nothing here yet.'
 	}: {
 		list: Page;
-		sort: 'popular' | 'new';
+		sort: Sort;
 		did?: string;
 		search?: string;
 		category?: string;

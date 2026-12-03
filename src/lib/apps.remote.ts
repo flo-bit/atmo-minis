@@ -59,7 +59,7 @@ export const setInstalled = command(v.object({ uri: tile, on: v.boolean() }), as
 /** More of a list, for "Show more". The same rules as the page it continues. */
 export const moreTiles = query(
 	v.object({
-		sort: v.picklist(['popular', 'new']),
+		sort: v.picklist(['trending', 'popular', 'new']),
 		cursor: v.pipe(v.string(), v.maxLength(512)),
 		did: v.optional(v.pipe(v.string(), v.maxLength(300))),
 		search: v.optional(v.pipe(v.string(), v.maxLength(100))),

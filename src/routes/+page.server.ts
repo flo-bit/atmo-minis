@@ -18,16 +18,18 @@ export const load: PageServerLoad = async ({ fetch }) => {
 	const choices = await readerChoices(viewer);
 	const read = async () => {
 		const at = await index();
-		const [popular, fresh] = await Promise.all([
+		const [trending, top, fresh] = await Promise.all([
+			listTiles(at, { sort: 'trending', limit: PAGE, signedIn, choices }, { fetch }),
 			listTiles(at, { sort: 'popular', limit: PAGE, signedIn, choices }, { fetch }),
 			listTiles(at, { sort: 'new', limit: PAGE, signedIn, choices }, { fetch })
 		]);
-		return { popular, fresh };
+		return { trending, top, fresh };
 	};
 	// The same for every signed-out reader, and for every signed-in reader with the same label
 	// settings (today everyone's are Bluesky's defaults): kept a minute, ten seconds when an author
 	// could not be checked. Signed in, accounts that ask for signed-in readers only are listed.
-	const key = signedIn ? `home:signed-in:${choicesKey(choices)}` : 'home';
-	const lists = await cachedRead(key, (l) => listTtl(60)([l.popular, l.fresh]), read);
+	// `2`: the lists Home holds since Trending; an entry kept before has none.
+	const key = signedIn ? `home:2:signed-in:${choicesKey(choices)}` : 'home:2';
+	const lists = await cachedRead(key, (l) => listTtl(60)([l.trending, l.top, l.fresh]), read);
 	return { pageDescription: 'Mini-apps for your Atmosphere account.', ...lists };
 };

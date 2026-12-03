@@ -1,13 +1,19 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const state = vi.hoisted(() => ({ lists: 0, libraries: 0, viewer: null as string | null }));
+const state = vi.hoisted(() => ({
+	lists: 0,
+	libraries: 0,
+	viewer: null as string | null,
+	sorts: [] as string[]
+}));
 vi.mock('#lib/server/contrail/runtime.js', () => ({
 	index: async () => ({ db: {}, contrail: {} })
 }));
 vi.mock('#lib/server/repo.js', () => ({ viewerDid: () => state.viewer }));
 vi.mock('#lib/server/tiles.js', () => ({
-	listTiles: async () => {
+	listTiles: async (_: unknown, { sort }: { sort: string }) => {
 		state.lists++;
+		state.sorts.push(sort);
 		return { tiles: [] };
 	},
 	library: async () => {
@@ -44,7 +50,7 @@ const BOB = 'did:plc:bbbbbbbbbbbbbbbbbbbbbbbb';
 const CAROL = 'did:plc:cccccccccccccccccccccccc';
 
 beforeEach(() => {
-	Object.assign(state, { lists: 0, libraries: 0, viewer: null });
+	Object.assign(state, { lists: 0, libraries: 0, viewer: null, sorts: [] });
 	limiter.left = Infinity;
 	limiter.keys.length = 0;
 	store.clear();
@@ -56,15 +62,22 @@ describe('Home', () => {
 		await home({ fetch } as never);
 		state.viewer = CAROL;
 		await home({ fetch } as never);
-		// Two lists, read once for both readers.
-		expect(state.lists).toBe(2);
+		// Three lists, read once for both readers.
+		expect(state.lists).toBe(3);
 		state.viewer = null;
 		await home({ fetch } as never);
 		await home({ fetch } as never);
-		expect(state.lists).toBe(4);
+		expect(state.lists).toBe(6);
 		expect(
 			[...store.keys()].map((url) => decodeURIComponent(url.split('/').pop()!)).sort()
-		).toEqual(['home', 'home:signed-in:no-adult']);
+		).toEqual(['home:2', 'home:2:signed-in:no-adult']);
+	});
+
+	it('reads Trending, Top and New', async () => {
+		expect(Object.keys((await home({ fetch } as never)) ?? {})).toEqual(
+			expect.arrayContaining(['trending', 'top', 'fresh'])
+		);
+		expect(state.sorts).toEqual(['trending', 'popular', 'new']);
 	});
 
 	it('is limited for each signed-in account; signed out, the cache answers', async () => {

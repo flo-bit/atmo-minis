@@ -2,10 +2,10 @@ import { error } from '@sveltejs/kit';
 import type { LabelChoices } from '../moderation.js';
 import { usedCategory, type Categories } from './categories.js';
 import { pageLimited } from './rate-limit.js';
-import { listTiles, type Deps, type Index } from './tiles.js';
+import { listTiles, type Deps, type Index, type Sort } from './tiles.js';
 
 export type More = {
-	sort: 'popular' | 'new';
+	sort: Sort;
 	cursor: string;
 	did?: string;
 	search?: string;
