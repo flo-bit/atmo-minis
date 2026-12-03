@@ -35,8 +35,7 @@ describe('who published a mini-app', () => {
 			did: did('alice'),
 			state: 'known',
 			handle: 'alice.test',
-			displayName: 'Alice',
-			// A label covers the account: its avatar is not shown.
+			// A label covers the account: its avatar and display name are not shown.
 			labels: ['porn']
 		});
 	});
@@ -54,11 +53,21 @@ describe('who published a mini-app', () => {
 				]
 			}),
 			profile('carol', { avatar, labels: [{ val: 'graphic-media', uri: did('carol') }] }),
-			profile('dave', { avatar, labels: [{ val: 'bot', uri: self('dave') }] })
+			profile('dave', { avatar, labels: [{ val: 'bot', uri: self('dave') }] }),
+			profile('erin', {
+				avatar,
+				displayName: 'Name under a warning',
+				labels: [{ val: '!warn', uri: self('erin') }]
+			}),
+			profile('frank', {
+				displayName: 'Frank',
+				labels: [{ val: 'impersonation', uri: self('frank') }]
+			})
 		]);
-		const found = await loadAuthors([did('alice'), did('bob'), did('carol'), did('dave')], {
-			fetch: fetcher
-		});
+		const found = await loadAuthors(
+			['alice', 'bob', 'carol', 'dave', 'erin', 'frank'].map((name) => did(name)),
+			{ fetch: fetcher }
+		);
 		const of = (name: string) => found.get(did(name)) as { labels: string[]; avatar?: string };
 		expect(of('alice')).toMatchObject({ labels: [] });
 		expect(of('alice').avatar).toBeUndefined();
@@ -67,6 +76,13 @@ describe('who published a mini-app', () => {
 		expect(of('carol')).toMatchObject({ labels: ['graphic-media'] });
 		expect(of('carol').avatar).toBeUndefined();
 		expect(of('dave')).toMatchObject({ labels: [], avatar });
+		// The name goes with the avatar: as Bluesky blurs it under `!warn` on the profile.
+		expect(of('erin')).toMatchObject({ labels: [] });
+		expect((of('erin') as { displayName?: string }).displayName).toBeUndefined();
+		expect(of('erin').avatar).toBeUndefined();
+		// The store's own labels count wherever they are.
+		expect(of('frank')).toMatchObject({ labels: ['impersonation'] });
+		expect((of('frank') as { displayName?: string }).displayName).toBeUndefined();
 	});
 
 	it('an account the API leaves out is gone, not clean', async () => {

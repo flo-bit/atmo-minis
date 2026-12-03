@@ -72,12 +72,12 @@ async function ask(dids: string[], fetcher: Fetch): Promise<Map<string, Author>>
 		if (!did || !dids.includes(did)) continue;
 		// A label list that is not a list is not "no labels".
 		if (profile.labels !== undefined && !Array.isArray(profile.labels)) continue;
-		const displayName = text(profile.displayName)?.slice(0, 100);
 		const labels = splitAccountLabels(profile.labels, did);
-		// An avatar a label covers (on the account, or on the profile record) is not shown at all.
-		const avatar = [...labels.account, ...labels.profile].some(coversPicture)
-			? undefined
-			: text(profile.avatar);
+		// An avatar or a name a label covers (on the account, or on the profile record) is not
+		// shown at all: the handle names the account.
+		const covered = [...labels.account, ...labels.profile].some(coversPicture);
+		const displayName = covered ? undefined : text(profile.displayName)?.slice(0, 100);
+		const avatar = covered ? undefined : text(profile.avatar);
 		found.set(did, {
 			did,
 			state: 'known',

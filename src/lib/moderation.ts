@@ -136,8 +136,9 @@ export function extractAccountLabels(labels: unknown, now = Date.now()): string[
  * The labels Bluesky's API gives with a profile, by what they are on: the account itself (no
  * `uri`, or the DID), or its profile record (`app.bsky.actor.profile`: the avatar, banner and
  * name). As in Bluesky, a label on the profile record says something about those, not about
- * what the account publishes: of those only the hiding ones, and `!no-unauthenticated` (which
- * is a self-label on the profile record), count for its mini-apps.
+ * what the account publishes: of those only the hiding ones, the store's own (spam, scams
+ * and the like), and `!no-unauthenticated` (a self-label on the profile record) count for its
+ * mini-apps.
  */
 export function splitAccountLabels(
 	labels: unknown,
@@ -160,9 +161,13 @@ export function splitAccountLabels(
 
 /** Of a profile record's labels, the ones that count for the account's mini-apps. */
 export const countsForContent = (label: string) =>
-	HIDE_LABELS.has(label) || label === NO_UNAUTHENTICATED;
+	HIDE_LABELS.has(label) || label === NO_UNAUTHENTICATED || !!LABELS[label]?.store;
 
-/** Whether a label covers a picture or a name: an author's avatar is not shown with one. */
+/**
+ * Whether a label covers a picture or a name: an author's avatar and display name are not
+ * shown with one (Bluesky blurs the display name for `!warn` on a profile; here any covering
+ * label does, and the handle names the account instead).
+ */
 export const coversPicture = (label: string) =>
 	HIDE_LABELS.has(label) || Object.hasOwn(LABELS, label);
 
