@@ -44,6 +44,7 @@ beforeEach(async () => {
 		takendown: { labels: ['!takedown'] },
 		adult: { labels: ['porn'] },
 		graphic: { labels: ['graphic-media'] },
+		warned: { labels: ['!warn'] },
 		spam: { labels: ['spam'] },
 		gone: 'gone',
 		unknown: 'unknown',
@@ -56,6 +57,7 @@ beforeEach(async () => {
 			'takendown',
 			'adult',
 			'graphic',
+			'warned',
 			'spam',
 			'gone',
 			'unknown',
@@ -100,7 +102,8 @@ describe('a mini-app’s page', () => {
 	it.each([
 		['adult', '3aaa', 'Adult content', true],
 		['clean', '3aab', 'Nudity', true],
-		['graphic', '3aaa', 'Graphic media', false],
+		['graphic', '3aaa', 'Graphic media', true],
+		['warned', '3aaa', 'Content warning', false],
 		['spam', '3aaa', 'Spam', false]
 	])(
 		'covers a labelled one (%s/%s) and keeps it out of link previews',
@@ -120,7 +123,8 @@ describe('a mini-app’s page', () => {
 			(await app('adult')).tile as { name: string; screenshots: unknown[]; icon?: string };
 		expect(await tileOf()).toMatchObject({ name: '', screenshots: [] });
 		expect((await tileOf()).icon).toBeUndefined();
-		expect((await app('graphic')).tile).toMatchObject({ name: 'graphic game' });
+		expect((await app('graphic')).tile).toMatchObject({ name: '', screenshots: [] });
+		expect((await app('warned')).tile).toMatchObject({ name: 'warned game' });
 		state.viewer = did('adult');
 		const own = await app('adult');
 		expect(own.locked).toBe(false);
@@ -167,21 +171,27 @@ describe('an author’s page', () => {
 		expect(await status(profile('unknown'))).toBe(503);
 	});
 
-	it('lists nothing of an account whose label keeps it off lists, and says why', async () => {
-		const data = await profile('adult');
-		expect(data.unlisted).toBe('Adult content');
-		expect(data.covered).toBe(true);
-		expect(data.list).toEqual({ tiles: [] });
-		expect(data.noindex).toBe(true);
-	});
+	it.each([
+		['adult', 'Adult content'],
+		['graphic', 'Graphic media']
+	])(
+		'lists nothing of an account whose label keeps it off lists (%s), and says why',
+		async (name, why) => {
+			const data = await profile(name);
+			expect(data.unlisted).toBe(why);
+			expect(data.covered).toBe(true);
+			expect(data.list).toEqual({ tiles: [] });
+			expect(data.noindex).toBe(true);
+		}
+	);
 
 	it('covers each mini-app of an account whose label covers it, and its picture', async () => {
-		const data = await profile('graphic');
+		const data = await profile('warned');
 		expect(data.unlisted).toBeUndefined();
 		expect(data.covered).toBe(true);
 		const { tiles } = data.list as { tiles: { covered?: { reason: string }; name?: string }[] };
 		expect(tiles).toHaveLength(1);
-		expect(tiles[0].covered?.reason).toBe('Graphic media');
+		expect(tiles[0].covered?.reason).toBe('Content warning');
 		expect(tiles[0].name).toBeUndefined();
 	});
 });

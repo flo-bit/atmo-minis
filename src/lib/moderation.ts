@@ -31,8 +31,8 @@ const LABELS: Record<string, LabelRule> = {
 	porn: { reason: 'Adult content', adult: true, choice: 'hide' },
 	sexual: { reason: 'Suggestive content', adult: true, choice: 'warn' },
 	nudity: { reason: 'Nudity', adult: true, choice: 'ignore' },
-	'graphic-media': { reason: 'Graphic media', choice: 'warn' },
-	gore: { reason: 'Graphic media', choice: 'warn', as: 'graphic-media' },
+	'graphic-media': { reason: 'Graphic media', adult: true, choice: 'warn' },
+	gore: { reason: 'Graphic media', adult: true, choice: 'warn', as: 'graphic-media' },
 	'!warn': { reason: 'Content warning', choice: 'warn', fixed: true },
 	// Bluesky's moderation service puts these on accounts and records. A mini-app is code that
 	// runs: whatever a reader chose, they keep it off every list.
@@ -54,8 +54,8 @@ export type LabelChoices = {
 
 /**
  * Bluesky's defaults, for every reader, signed in or not: adult content off (so `porn`,
- * `sexual` and `nudity` are never shown), graphic media and `!warn` covered until the reader
- * asks. The reader's own settings live in their Bluesky preferences; reading them would need
+ * `sexual`, `nudity` and `graphic-media`, all adult-only in Bluesky, are never shown), `!warn`
+ * covered until the reader asks. The reader's own settings live in their Bluesky preferences; reading them would need
  * another permission at sign-in (see `server/choices.ts`).
  */
 export const DEFAULT_CHOICES: LabelChoices = Object.freeze({

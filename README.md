@@ -120,14 +120,14 @@ function every list, page and API method goes by). Labels come from Bluesky's pu
 self-labels. An account the API leaves out (taken down, deactivated, deleted) is gone, not clean;
 a failed lookup is never kept, and never treated as "no labels".
 
-Covering follows Bluesky, with Bluesky's defaults for every reader, signed in or not (adult
-content off):
+Covering follows Bluesky, with Bluesky's defaults for every reader, signed in or not: adult
+content off, so what Bluesky counts as adult (graphic media among it) is never shown:
 
 | Label (account or record)                                                                           | Lists, library                       | Its own page           | The public API                     |
 | --------------------------------------------------------------------------------------------------- | ------------------------------------ | ---------------------- | ---------------------------------- |
 | none                                                                                                | shown                                | shown                  | shown                              |
-| `graphic-media`, `gore`, `!warn`                                                                    | covered card, "Show" uncovers it     | covered until "Show"   | a stub in lists, whole in `getApp` |
-| `porn`, `sexual`, `nudity`                                                                          | not shown                            | covered, no "Show"     | a stub in lists, whole in `getApp` |
+| `!warn`                                                                                             | covered card, "Show" uncovers it     | covered until "Show"   | a stub in lists, whole in `getApp` |
+| `porn`, `sexual`, `nudity`, `graphic-media`, `gore`                                                 | not shown                            | covered, no "Show"     | a stub in lists, whole in `getApp` |
 | `spam`, `impersonation`, `scam`, `misleading`, `security`, `unsafe-link`, `inauthentic`             | not shown                            | covered until "Show"   | not there                          |
 | `!hide`, `!takedown`, `!suspend`, `dmca-violation`, `doxxing`, the account is gone, taken down here | not shown (library: "Not available") | 404                    | not there                          |
 | `!no-unauthenticated` (account or record)                                                           | signed-in readers only               | signed-in readers only | not there                          |

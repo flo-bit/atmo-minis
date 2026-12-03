@@ -54,7 +54,8 @@ describe('verdict', () => {
 		verdict(known(labels), record, { context: 'api' });
 
 	it('adult content, switched off for every reader: off lists, its page covered with no Show', () => {
-		for (const label of ['porn', 'sexual', 'nudity']) {
+		// Graphic media is adult content in Bluesky too.
+		for (const label of ['porn', 'sexual', 'nudity', 'graphic-media', 'gore']) {
 			expect(list([label]), label).toEqual({ action: 'hide' });
 			expect(list([], [label]), label).toEqual({ action: 'hide' });
 			expect(page([label]), label).toMatchObject({ action: 'warn', override: false });
@@ -67,16 +68,19 @@ describe('verdict', () => {
 		});
 	});
 
-	it('graphic media and !warn: covered on lists and on its page, with Show', () => {
-		expect(list(['graphic-media'])).toEqual({
+	it('!warn: covered on lists and on its page, with Show', () => {
+		expect(list(['!warn'])).toEqual({
 			action: 'warn',
-			warning: 'Graphic media',
-			labels: ['graphic-media'],
+			warning: 'Content warning',
+			labels: ['!warn'],
 			override: true
 		});
-		expect(list([], ['gore', 'graphic-media'])).toMatchObject({ warning: 'Graphic media' });
-		expect(list(['!warn'])).toMatchObject({ action: 'warn', warning: 'Content warning' });
-		expect(page(['graphic-media'])).toMatchObject({ action: 'warn', override: true });
+		expect(list([], ['!warn'])).toMatchObject({ action: 'warn', warning: 'Content warning' });
+		expect(page(['!warn'])).toMatchObject({ action: 'warn', override: true });
+		expect(page([], ['gore', 'graphic-media'])).toMatchObject({
+			warning: 'Graphic media',
+			override: false
+		});
 	});
 
 	it('several labels: the strictest wins, and every reason is said', () => {
@@ -124,6 +128,11 @@ describe('verdict', () => {
 		expect(page(['porn'], [], adult)).toMatchObject({ action: 'warn', override: true });
 		expect(list(['sexual'], [], adult)).toMatchObject({ action: 'warn', override: true });
 		expect(list(['nudity'], [], adult)).toEqual({ action: 'allow' });
+		expect(list(['graphic-media'], [], adult)).toMatchObject({
+			action: 'warn',
+			warning: 'Graphic media',
+			override: true
+		});
 		const chosen: LabelChoices = {
 			adultContent: false,
 			labels: { 'graphic-media': 'hide', '!warn': 'ignore' }
@@ -131,7 +140,7 @@ describe('verdict', () => {
 		expect(list(['gore'], [], chosen)).toEqual({ action: 'hide' });
 		// Not the reader's to change.
 		expect(list(['!warn'], [], chosen)).toMatchObject({ action: 'warn' });
-		const shown: LabelChoices = { adultContent: false, labels: { 'graphic-media': 'ignore' } };
+		const shown: LabelChoices = { adultContent: true, labels: { 'graphic-media': 'ignore' } };
 		expect(list(['graphic-media'], [], shown)).toEqual({ action: 'allow' });
 	});
 

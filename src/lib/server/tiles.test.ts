@@ -149,8 +149,9 @@ describe('moderation on lists', () => {
 		tile('private', '3aaa', 'Signed-in only', { start: 'bafkreif', day: 7 }),
 		tile('clean', '3aab', 'Self-labelled', { start: 'bafkreig', day: 8, labels: ['porn'] }),
 		tile('clean', '3aac', 'Self-hidden', { start: 'bafkreih', day: 9, labels: ['!hide'] }),
-		tile('graphic', '3aaa', 'Graphic', { start: 'bafkreii', day: 10 }),
+		tile('warned', '3aaa', 'Warned', { start: 'bafkreii', day: 10 }),
 		tile('spam', '3aaa', 'Spam', { start: 'bafkreij', day: 11 }),
+		tile('graphic', '3aaa', 'Graphic', { start: 'bafkreim', day: 14 }),
 		tile('clean', '3aad', 'Self-warned', { start: 'bafkreik', day: 12, labels: ['!warn'] }),
 		tile('clean', '3aae', 'Asks for sign-in', {
 			start: 'bafkreil',
@@ -162,6 +163,8 @@ describe('moderation on lists', () => {
 		takendown: { labels: ['!takedown'] },
 		hidden: { labels: ['!hide'] },
 		adult: { labels: ['porn'] },
+		warned: { labels: ['!warn'] },
+		// Adult content in Bluesky, and so off lists while adult content is off.
 		graphic: { labels: ['graphic-media'] },
 		spam: { labels: ['spam'] },
 		gone: 'gone',
@@ -176,7 +179,7 @@ describe('moderation on lists', () => {
 			const { tiles } = await listTiles(index, { sort, limit: 20 }, { authors: special });
 			expect(names(tiles).sort()).toEqual([
 				'(covered: Content warning)',
-				'(covered: Graphic media)',
+				'(covered: Content warning)',
 				'Clean'
 			]);
 			// A signed-in reader's own page also lists what asks for signed-in readers only.
@@ -187,7 +190,7 @@ describe('moderation on lists', () => {
 			);
 			expect(names(mine.tiles).sort()).toEqual([
 				'(covered: Content warning)',
-				'(covered: Graphic media)',
+				'(covered: Content warning)',
 				'Asks for sign-in',
 				'Clean',
 				'Signed-in only'
@@ -199,19 +202,19 @@ describe('moderation on lists', () => {
 		const index = await setup(events);
 		const { tiles } = await listTiles(
 			index,
-			{ sort: 'new', limit: 20, did: did('graphic') },
+			{ sort: 'new', limit: 20, did: did('warned') },
 			{ authors: special }
 		);
 		expect(tiles).toEqual([
 			{
-				uri: tileAt('graphic', '3aaa'),
-				cid: 'cid-graphic-3aaa',
-				did: did('graphic'),
+				uri: tileAt('warned', '3aaa'),
+				cid: 'cid-warned-3aaa',
+				did: did('warned'),
 				rkey: '3aaa',
 				installs: 0,
 				createdAt: '2026-11-10T00:00:00.000Z',
-				author: { did: did('graphic'), handle: `${did('graphic').slice(8, 14)}.test` },
-				covered: { reason: 'Graphic media', labels: ['graphic-media'] }
+				author: { did: did('warned'), handle: `${did('warned').slice(8, 14)}.test` },
+				covered: { reason: 'Content warning', labels: ['!warn'] }
 			}
 		]);
 	});
@@ -220,21 +223,21 @@ describe('moderation on lists', () => {
 		const index = await setup(events);
 		const show = async (name: string, rkey = '3aaa') =>
 			(await uncovered(index, did(name), rkey, { authors: special }))?.name ?? null;
-		expect(await show('graphic')).toBe('Graphic');
+		expect(await show('warned')).toBe('Warned');
 		expect(await show('clean', '3aad')).toBe('Self-warned');
 		expect(await show('clean')).toBe('Clean');
-		for (const name of ['adult', 'spam', 'hidden', 'unknown', 'private'])
+		for (const name of ['adult', 'graphic', 'spam', 'hidden', 'unknown', 'private'])
 			expect(await show(name), name).toBeNull();
 		expect(await show('clean', '3aab')).toBeNull();
 	});
 
 	it('a moderator’s takedown of an account or a record takes it off every list and page', async () => {
 		const index = await setup(events);
-		await index.add([takedown(did('clean'), '3maa'), takedown(tileAt('graphic', '3aaa'), '3mab')]);
+		await index.add([takedown(did('clean'), '3maa'), takedown(tileAt('warned', '3aaa'), '3mab')]);
 		const { tiles } = await listTiles(index, { sort: 'new', limit: 20 }, { authors: special });
 		expect(tiles).toEqual([]);
 		expect(await getTile(index, did('clean'), '3aaa', { authors: special })).toBeNull();
-		expect(await getTile(index, did('graphic'), '3aaa', { authors: special })).toBeNull();
+		expect(await getTile(index, did('warned'), '3aaa', { authors: special })).toBeNull();
 		// Deleting the action undoes it.
 		await index.add([
 			{ ...takedown(did('clean'), '3maa'), operation: 'delete', record: undefined } as never
@@ -251,10 +254,19 @@ describe('moderation on lists', () => {
 		);
 		expect(names(search.tiles).sort()).toEqual([
 			'(covered: Content warning)',
-			'(covered: Graphic media)',
+			'(covered: Content warning)',
 			'Clean'
 		]);
-		for (const name of ['takendown', 'hidden', 'adult', 'spam', 'gone', 'unknown', 'private']) {
+		for (const name of [
+			'takendown',
+			'hidden',
+			'adult',
+			'graphic',
+			'spam',
+			'gone',
+			'unknown',
+			'private'
+		]) {
 			const own = await listTiles(
 				index,
 				{ sort: 'new', limit: 20, did: did(name) },
@@ -407,33 +419,38 @@ describe('library', () => {
 			tile('hidden', '3aaa', 'Hidden'),
 			tile('unknown', '3aaa', 'Unknown'),
 			tile('removed', '3aaa', 'Removed'),
+			tile('warned', '3aaa', 'Warned'),
 			install('bob', '3baa', tileAt('adult', '3aaa'), 1),
 			install('bob', '3bab', tileAt('graphic', '3aaa'), 2),
 			install('bob', '3bac', tileAt('hidden', '3aaa'), 3),
 			install('bob', '3bad', tileAt('unknown', '3aaa'), 4),
 			install('bob', '3bae', tileAt('removed', '3aaa'), 5),
+			install('bob', '3baf', tileAt('warned', '3aaa'), 6),
 			takedown(did('removed'))
 		]);
 		const special = authorsOf({
 			adult: { labels: ['porn'] },
 			graphic: { labels: ['graphic-media'] },
+			warned: { labels: ['!warn'] },
 			hidden: { labels: ['!takedown'] },
 			unknown: 'unknown'
 		});
 		const mine = await library(index, did('bob'), { authors: special });
 		expect(names(mine)).toEqual([
+			'(covered: Content warning)',
 			'(not available)',
 			'(not available)',
-			'(covered: Graphic media)',
+			'(not available)',
 			'(not available)'
 		]);
 		expect(mine.map((entry) => entry.uri)).toEqual([
+			tileAt('warned', '3aaa'),
 			tileAt('removed', '3aaa'),
 			tileAt('hidden', '3aaa'),
 			tileAt('graphic', '3aaa'),
 			tileAt('adult', '3aaa')
 		]);
-		expect(JSON.stringify(mine)).not.toMatch(/Graphic"|Adult"|cdn\.bsky\.app/);
+		expect(JSON.stringify(mine)).not.toMatch(/Warned"|Graphic"|Adult"|cdn\.bsky\.app/);
 	});
 });
 
