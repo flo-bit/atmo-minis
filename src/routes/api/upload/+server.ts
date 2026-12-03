@@ -1,5 +1,7 @@
 import { error, json } from '@sveltejs/kit';
 import { isBlobRef } from '#lib/publish/record.js';
+import { BodyError, readBody } from '#lib/server/body.js';
+import { overLimit } from '#lib/server/rate-limit.js';
 import { viewer } from '#lib/server/repo.js';
 import { MAX_FILE_BYTES } from '#lib/site.js';
 import type { RequestHandler } from './$types';
@@ -17,12 +19,17 @@ export const POST: RequestHandler = async ({ request, url }) => {
 	if (request.headers.get('content-type') !== 'application/octet-stream')
 		error(415, 'Send the file as application/octet-stream');
 	const repo = viewer();
+	// 256 files make a mini-app, sent three at a time: 300 a minute is one and then some.
+	if (await overLimit('UPLOAD_LIMIT', repo.did))
+		error(429, 'Too many files at once. Try again in a minute.');
 	if (!(await repo.can('publish'))) error(403, 'Publishing needs your permission first.');
-	if (Number(request.headers.get('content-length')) > MAX_FILE_BYTES)
-		error(413, 'A file can be 10 MiB at most.');
-	const bytes = new Uint8Array(await request.arrayBuffer());
-	if (bytes.length > MAX_FILE_BYTES) error(413, 'A file can be 10 MiB at most.');
-	if (!bytes.length) error(400, 'The file is empty.');
+	let bytes: Uint8Array;
+	try {
+		bytes = await readBody(request, MAX_FILE_BYTES);
+	} catch (cause) {
+		if (!(cause instanceof BodyError)) throw cause;
+		error(cause.status, cause.status === 413 ? 'A file can be 10 MiB at most.' : cause.message);
+	}
 	const blob = await repo.upload(bytes);
 	if (!isBlobRef(blob)) error(502, 'Your account server did not store the file.');
 	return json(blob, { headers: { 'cache-control': 'no-store' } });

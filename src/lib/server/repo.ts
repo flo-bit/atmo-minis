@@ -38,6 +38,37 @@ function refuse(response: { status: number; data?: { error?: string } }, what: s
 	error(502, `Your account server refused (${response.status}). Try again.`);
 }
 
+type Client = NonNullable<App.Locals['client']>;
+
+/**
+ * Sends one file to the account's server as `application/octet-stream`, the bytes as they are
+ * (a Worker holds up to 10 MiB of them once, not twice), and gives back that server's
+ * reference as plain data.
+ */
+export async function uploadBlob(
+	client: Pick<Client, 'post'>,
+	bytes: Uint8Array,
+	call: <T>(run: () => Promise<T>) => Promise<T> = (run) => run()
+) {
+	const response = await call(() =>
+		client.post('com.atproto.repo.uploadBlob', {
+			input: bytes,
+			headers: { 'content-type': 'application/octet-stream' },
+			signal: AbortSignal.timeout(60_000)
+		})
+	);
+	if (!response.ok) refuse(response, 'uploadBlob');
+	const blob = response.data.blob as unknown as BlobRef & { ref: unknown };
+	// As plain data, whatever the client library made of the link.
+	const ref = blob?.ref as { $link?: unknown } | undefined;
+	return {
+		$type: 'blob',
+		ref: { $link: typeof ref?.$link === 'string' ? ref.$link : String(ref) },
+		mimeType: blob?.mimeType,
+		size: blob?.size
+	};
+}
+
 /** The signed-in account, or 401. */
 export function viewer(): Repo {
 	const { locals, cookies } = getRequestEvent();
@@ -114,26 +145,7 @@ export function viewer(): Repo {
 			);
 			if (!response.ok) refuse(response, 'deleteRecord');
 		},
-		async upload(bytes) {
-			const response = await call(() =>
-				client.post('com.atproto.repo.uploadBlob', {
-					input: new Blob([bytes as Uint8Array<ArrayBuffer>], {
-						type: 'application/octet-stream'
-					}),
-					signal: AbortSignal.timeout(60_000)
-				})
-			);
-			if (!response.ok) refuse(response, 'uploadBlob');
-			const blob = response.data.blob as unknown as BlobRef & { ref: unknown };
-			// As plain data, whatever the client library made of the link.
-			const ref = blob?.ref as { $link?: unknown } | undefined;
-			return {
-				$type: 'blob',
-				ref: { $link: typeof ref?.$link === 'string' ? ref.$link : String(ref) },
-				mimeType: blob?.mimeType,
-				size: blob?.size
-			};
-		},
+		upload: (bytes) => uploadBlob(client, bytes, call),
 		changed: (uris) => notify(uris),
 		async can(what) {
 			const api = getAuth().api;

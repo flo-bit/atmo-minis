@@ -34,10 +34,13 @@
 	],
 	"kv_namespaces": [{ "binding": "OAUTH_STATES", "id": "00000000000000000000000000000003" }],
 	"vars": { "ORIGIN": "https://apps.atmo.tools" },
-	// The public API (/xrpc): requests per client address a minute, counted per Cloudflare
-	// location. Namespaces share counters across Workers of the account: 1004 is this app's.
+	// Counted per Cloudflare location. Namespaces share counters across Workers of the account:
+	// 1004 and 1005 are this app's. API_LIMIT: the public API (/xrpc), and apart from it search,
+	// author pages and "Show more", per client address. UPLOAD_LIMIT: files sent to /api/upload,
+	// per signed-in account.
 	"ratelimits": [
-		{ "name": "API_LIMIT", "namespace_id": "1004", "simple": { "limit": 60, "period": 60 } }
+		{ "name": "API_LIMIT", "namespace_id": "1004", "simple": { "limit": 60, "period": 60 } },
+		{ "name": "UPLOAD_LIMIT", "namespace_id": "1005", "simple": { "limit": 300, "period": 60 } }
 	],
 	"triggers": { "crons": ["*/1 * * * *"] }
 }
