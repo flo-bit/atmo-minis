@@ -1,0 +1,91 @@
+import { dev } from '$app/env';
+import { json } from '@sveltejs/kit';
+import type { AtprotoAuth } from '@svelte-atproto/oauth/server';
+import { getAuth } from '#lib/atproto/index.js';
+import { API_METHODS } from '#lib/server/api-methods.js';
+import {
+	MOCK_COOKIE,
+	MOCK_DID,
+	mockActive,
+	mockEnabled,
+	mockGrantPublishing
+} from '#lib/server/mock.js';
+
+type Handle = AtprotoAuth['handle'];
+
+const PRIVATE_PATH = /^\/(?:library(?:\/|$)|new(?:\/|$)|api\/|oauth\/)|\/edit(?:\/|$)/;
+const API_PATHS = new Set<string>(API_METHODS.map((method) => `/xrpc/${method}`));
+
+function appendVary(headers: Headers, value: string) {
+	const current = headers.get('vary');
+	if (!current) return void headers.set('vary', value);
+	const parts = current.split(',').map((part) => part.trim().toLowerCase());
+	if (!parts.includes(value.toLowerCase())) headers.set('vary', `${current}, ${value}`);
+}
+
+/** Development only: the pretend account's sign-in, sign-out and permission request. */
+const mock: Handle = async ({ event, resolve }) => {
+	const { url, cookies, request } = event;
+	// A response made here does not pass through SvelteKit's cookie handling.
+	const cookie = (value: string, maxAge: number) => ({
+		'set-cookie': `${MOCK_COOKIE}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}`
+	});
+	if (request.method === 'POST' && url.pathname === '/oauth/login') {
+		const body = (await request.json().catch(() => ({}))) as { returnTo?: string };
+		return json(
+			{ url: body.returnTo?.startsWith('/') ? body.returnTo : '/' },
+			{ headers: cookie('1', 86400) }
+		);
+	}
+	if (request.method === 'POST' && url.pathname === '/oauth/logout')
+		return json({ ok: true }, { headers: cookie('', 0) });
+	if (request.method === 'POST' && url.pathname === '/oauth/permissions') {
+		mockGrantPublishing();
+		return json({ url: null });
+	}
+	Object.assign(event.locals, {
+		session: null,
+		client: null,
+		did: mockActive(cookies) ? MOCK_DID : null
+	});
+	return resolve(event);
+};
+
+export const handle: Handle = async (input) => {
+	const { event } = input;
+	const { url } = event;
+	// The public API is the same for everyone: it neither reads nor refreshes a session. Only
+	// its methods, by name: nothing else under /xrpc/ skips sign-in.
+	const isApi = API_PATHS.has(url.pathname);
+	if (isApi) Object.assign(event.locals, { session: null, client: null, did: null });
+	const response = isApi
+		? await input.resolve(event)
+		: dev && mockEnabled()
+			? await mock(input)
+			: await getAuth().handle(input);
+	const headers = new Headers(response.headers);
+	if (isApi) headers.delete('set-cookie');
+
+	if (!headers.has('x-content-type-options')) headers.set('x-content-type-options', 'nosniff');
+	if (!headers.has('referrer-policy'))
+		headers.set('referrer-policy', 'strict-origin-when-cross-origin');
+	// Nobody frames this site: an install or a publish button under someone else's page.
+	if (!headers.has('x-frame-options')) headers.set('x-frame-options', 'DENY');
+
+	const isHtml = (headers.get('content-type') ?? '').includes('text/html');
+	const isPersonalized =
+		(!isApi && !!event.locals.did) || PRIVATE_PATH.test(url.pathname) || headers.has('set-cookie');
+
+	if (isPersonalized && (isHtml || !headers.has('cache-control'))) {
+		headers.set('cache-control', 'private, no-store');
+	} else if (isHtml && !headers.has('cache-control')) {
+		headers.set('cache-control', 'public, max-age=0, must-revalidate');
+	}
+	if (isHtml) appendVary(headers, 'Cookie');
+
+	return new Response(response.body, {
+		status: response.status,
+		statusText: response.statusText,
+		headers
+	});
+};

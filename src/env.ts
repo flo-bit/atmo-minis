@@ -7,5 +7,6 @@ const optional = { schema: (value: string | undefined) => value || undefined };
 export const variables = defineEnvVars({
 	ORIGIN: optional,
 	COOKIE_SECRET: optional,
-	CLIENT_ASSERTION_KEY: optional
+	CLIENT_ASSERTION_KEY: optional,
+	MOCK_ACCOUNT: optional
 });

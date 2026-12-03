@@ -10,13 +10,20 @@ export default defineConfig({
 	server: { host: '127.0.0.1', port: DEV_PORT, strictPort: true },
 	resolve: {
 		alias: process.env.VITEST
-			? { 'cloudflare:workers': fileURLToPath(new URL('./src/test/cloudflare.ts', import.meta.url)) }
+			? {
+					'cloudflare:workers': fileURLToPath(new URL('./src/test/cloudflare.ts', import.meta.url))
+				}
 			: {},
 		dedupe: ['svelte']
 	},
 	// The server runs in workerd. Without `node`, packages that offer a Node build beside a
 	// portable one (the Jetstream client's `ws` transport) resolve to the latter.
-	ssr: { resolve: { conditions: ['workerd', 'worker', 'module', 'development|production'] } },
+	ssr: {
+		resolve: { conditions: ['workerd', 'worker', 'module', 'development|production'] },
+		// One copy of SvelteKit on the server. Prebundled, its `error()` makes errors of another
+		// class than the one the running server knows, and every 404 comes out as a 500.
+		optimizeDeps: { exclude: ['@sveltejs/kit'] }
+	},
 	plugins: [
 		tailwindcss(),
 		sveltekit({
