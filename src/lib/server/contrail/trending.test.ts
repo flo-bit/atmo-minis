@@ -13,7 +13,7 @@ import {
 } from '../../../test/index.js';
 import { TRENDING_TABLE } from '../../contrail.config.js';
 import { listTiles } from '../tiles.js';
-import { installerWeight, rank, rankTrending, TRENDING } from './trending.js';
+import { installerWeight, rank, rankTrending, trendingEmpty, TRENDING } from './trending.js';
 
 const authors = authorsOf();
 /** A time `hours` before the index's clock (3 December 2026, 00:00 UTC). */
@@ -87,7 +87,9 @@ describe('ranking Trending', () => {
 			install('bob', '3b01', FRESH, ago(1)),
 			install('carol', '3c01', FRESH, ago(1))
 		]);
+		expect(await trendingEmpty(index.db)).toBe(true);
 		await rankTrending(index.db, { now: NOW });
+		expect(await trendingEmpty(index.db)).toBe(false);
 		expect(await ranked(index)).toEqual([[FRESH, 2]]);
 		await index.add([uninstall('carol', '3c01')]);
 		expect(await rankTrending(index.db, { now: NOW })).toEqual({ ranked: 0, changed: true });

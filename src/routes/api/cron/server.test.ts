@@ -4,6 +4,7 @@ const state = vi.hoisted(() => ({
 	ingested: 0,
 	capped: 0,
 	ranked: 0,
+	asked: 0,
 	pruned: 0,
 	ingestFails: false,
 	pruneFails: false,
@@ -18,7 +19,9 @@ vi.mock('#lib/server/contrail/runtime.js', () => ({
 		state.capped++;
 		return { removed: [] };
 	},
-	rankTrendingNow: async () => {
+	rankTrendingNow: async (_: unknown, due: boolean) => {
+		state.asked++;
+		if (!due) return { ranked: 0, changed: false };
 		state.ranked++;
 		if (state.rankFails) throw new Error('D1 is down');
 		return { ranked: 0, changed: false };
@@ -49,6 +52,7 @@ beforeEach(() => {
 		ingested: 0,
 		capped: 0,
 		ranked: 0,
+		asked: 0,
 		pruned: 0,
 		ingestFails: false,
 		pruneFails: false,
@@ -94,6 +98,8 @@ describe('the scheduled run', () => {
 			await cron();
 		}
 		expect(state.ranked).toBe(2);
+		// Every run asks, so that an empty ranking is filled at once.
+		expect(state.asked).toBe(4);
 		state.rankFails = true;
 		vi.setSystemTime(new Date('2026-12-04T10:25:00Z'));
 		expect((await cron()).status).toBe(200);

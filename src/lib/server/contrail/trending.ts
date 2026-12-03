@@ -138,6 +138,11 @@ export function installerWeight(
 
 type Installers = (dids: readonly string[]) => Promise<Map<string, Author>>;
 
+/** Nothing ranked yet (a new table, or nothing installed lately): one row read at most. */
+export async function trendingEmpty(db: Database): Promise<boolean> {
+	return !(await db.prepare(`SELECT 1 AS one FROM ${TRENDING_TABLE} LIMIT 1`).first());
+}
+
 /**
  * Ranks what accounts installed lately into `TRENDING_TABLE`. One query over the window's
  * installs, one read of the table, and only when the order changed, its rows written again.

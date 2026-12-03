@@ -4,7 +4,7 @@ import { env } from 'cloudflare:workers';
 import config, { createAppIndexes, moderatorDids } from '../../contrail.config.js';
 import { loadAuthors } from '../authors.js';
 import { capIndex } from './cap.js';
-import { rankTrending } from './trending.js';
+import { rankTrending, trendingEmpty } from './trending.js';
 
 let contrail: Contrail | undefined;
 const initialized = new WeakMap<D1Database, Promise<void>>();
@@ -74,9 +74,13 @@ export async function capIndexNow(db: D1Database) {
 	return capIndex(db, index.config);
 }
 
-/** Trending (`trending.ts`), ranked from the last week's installs. */
-export async function rankTrendingNow(db: D1Database) {
+/**
+ * Trending (`trending.ts`), ranked from the last week's installs: when `due`, or while nothing
+ * is ranked (right after a deploy, or a dev server's first cron call).
+ */
+export async function rankTrendingNow(db: D1Database, due = true) {
 	await initIndex(db);
+	if (!due && !(await trendingEmpty(db))) return { ranked: 0, changed: false };
 	return rankTrending(db, {
 		// Up to 200 installing accounts a run (8 requests); any beyond weigh as new accounts do.
 		installers: (dids) => loadAuthors(dids, { maxRequests: 8 })

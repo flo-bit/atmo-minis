@@ -47,12 +47,13 @@ export const POST: RequestHandler = async ({ request }) => {
 		} catch (cause) {
 			console.error('[index] Capping failed', cause);
 		}
-		// The last week's installs, ranked into a small table that Trending reads (`trending.ts`).
-		try {
-			await rankTrendingNow(env.DB);
-		} catch (cause) {
-			console.error('[index] Ranking Trending failed', cause);
-		}
+	}
+	// The last week's installs, ranked into a small table that Trending reads (`trending.ts`):
+	// after the cap, and on any run while nothing is ranked yet (one row read).
+	try {
+		await rankTrendingNow(env.DB, capDue(started));
+	} catch (cause) {
+		console.error('[index] Ranking Trending failed', cause);
 	}
 	// Sessions nobody used for 400 days, and logins that were never finished.
 	if (pruneDue(started) && env.OAUTH_DB) {
