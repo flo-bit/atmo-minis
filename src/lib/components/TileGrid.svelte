@@ -21,8 +21,9 @@
 		empty?: string;
 	} = $props();
 
-	// What was loaded with the page, and what "Show more" added to it since.
-	let added = $state<{ of: Page; tiles: Listed[]; cursor?: string }>();
+	// What was loaded with the page, and what "Show more" added to it since. Raw: a deep proxy
+	// of `of` would never be the `list` it was made from, and nothing added would show.
+	let added = $state.raw<{ of: Page; tiles: Listed[]; cursor?: string }>();
 	let more = $derived(added?.of === list ? added : undefined);
 	let tiles = $derived([...list.tiles, ...(more?.tiles ?? [])]);
 	let cursor = $derived(more ? more.cursor : list.cursor);
