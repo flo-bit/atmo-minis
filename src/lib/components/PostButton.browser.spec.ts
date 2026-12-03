@@ -40,7 +40,14 @@ describe('Post to Bluesky', () => {
 			expect.objectContaining({
 				uri: `at://${did}/ing.dasl.masl/3aaa`,
 				text: `Paper Aces\n${link}`,
-				card: true
+				card: true,
+				// Sent untouched, the link is still a link.
+				facets: [
+					{
+						index: { byteStart: 11, byteEnd: 11 + link.length },
+						features: [{ $type: 'app.bsky.richtext.facet#link', uri: link }]
+					}
+				]
 			})
 		);
 	});
@@ -50,9 +57,10 @@ describe('Post to Bluesky', () => {
 		await page.getByRole('button', { name: 'Post to Bluesky' }).click();
 		await page.getByRole('button', { name: 'Sign in again' }).click();
 		await vi.waitFor(() => expect(login).toHaveBeenCalled());
-		expect(login).toHaveBeenCalledWith('me.test', {
+		// No handle: the server signs in the session's own account again, and no other.
+		expect(login).toHaveBeenCalledWith(undefined, {
 			scope:
-				'atproto repo:ing.dasl.install?action=create&action=delete repo:ing.dasl.masl blob:application/octet-stream include:app.bsky.authCreatePosts blob:image/*',
+				'atproto repo:ing.dasl.install?action=create&action=delete repo:ing.dasl.masl blob:application/octet-stream include:app.bsky.authCreatePosts blob:image/jpeg',
 			returnTo: '/?post=1'
 		});
 		expect(post).not.toHaveBeenCalled();

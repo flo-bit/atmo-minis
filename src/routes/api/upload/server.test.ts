@@ -129,7 +129,7 @@ describe('/api/upload', () => {
 		// An account that signed in before everything was asked for: it signs in again, keeping
 		// posting off as it had it.
 		expect(refused).toMatchObject({
-			message: 'Sign in again to publish.',
+			message: 'Sign in again to publish',
 			reauth: 'publish',
 			posting: false
 		});

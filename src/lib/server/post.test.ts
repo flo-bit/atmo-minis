@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { Verdict } from '../moderation.js';
+import type { Author, Verdict } from '../moderation.js';
 import type { TileDetail } from '../tile.js';
 import { linkCard, postText } from '../post.js';
+import { detectFacets, facetsFor } from '../post.js';
 import { cardPicture, mayPost, writePost } from './post.js';
 import type { Repo } from './repo.js';
 
@@ -22,6 +23,8 @@ const tile = {
 	preview: `https://cdn.bsky.app/img/feed_thumbnail/plain/${did}/${CID}@jpeg`
 } satisfies TileDetail;
 const allow: Verdict = { action: 'allow' };
+const author: Author = { did, state: 'known', handle: 'flo-bit.dev', labels: [] };
+const ok = { tile, verdict: allow, author, labels: [] as string[] };
 const link = `https://apps.atmo.tools/app/${did}/3aaa`;
 
 function account({ post = true } = {}) {
@@ -57,7 +60,7 @@ describe('the composer starts with', () => {
 describe('posting a mini-app', () => {
 	it('writes a post with the card and its picture, uploaded as a JPEG', async () => {
 		const repo = account();
-		await writePost(repo, input, { tile, verdict: allow }, picture);
+		await writePost(repo, input, ok, picture);
 		expect(repo.uploadImage).toHaveBeenCalledWith(expect.any(Uint8Array), 'image/jpeg');
 		const [collection, record] = repo.create.mock.calls[0];
 		expect(collection).toBe('app.bsky.feed.post');
@@ -79,20 +82,20 @@ describe('posting a mini-app', () => {
 
 	it('a card the author removed is not added back; a picture that fails leaves it out', async () => {
 		const repo = account();
-		await writePost(repo, { ...input, card: false }, { tile, verdict: allow }, picture);
+		await writePost(repo, { ...input, card: false }, ok, picture);
 		expect(repo.create.mock.calls[0][1].embed).toBeUndefined();
 		expect(repo.uploadImage).not.toHaveBeenCalled();
 		repo.uploadImage.mockRejectedValueOnce(new Error('refused'));
 		vi.spyOn(console, 'warn').mockImplementation(() => {});
-		await writePost(repo, input, { tile, verdict: allow }, picture);
+		await writePost(repo, input, ok, picture);
 		expect(repo.create.mock.calls[1][1].embed.external.thumb).toBeUndefined();
 	});
 
 	it('without the permission, says to sign in again to post, and writes nothing', async () => {
 		const repo = account({ post: false });
-		await expect(writePost(repo, input, { tile, verdict: allow }, picture)).rejects.toMatchObject({
+		await expect(writePost(repo, input, ok, picture)).rejects.toMatchObject({
 			status: 403,
-			body: { message: 'Sign in again to post to Bluesky.', reauth: 'post' }
+			body: { message: 'Sign in again to post to Bluesky', reauth: 'post' }
 		});
 		expect(repo.create).not.toHaveBeenCalled();
 	});
@@ -100,20 +103,42 @@ describe('posting a mini-app', () => {
 	it('a covered or locked mini-app is not posted from here', async () => {
 		const covered: Verdict = { action: 'warn', warning: 'x', labels: ['!warn'], override: true };
 		const locked: Verdict = { action: 'warn', warning: 'x', labels: ['porn'], override: false };
-		for (const verdict of [covered, locked, { action: 'cover' } as Verdict]) {
-			expect(mayPost(verdict)).toBe(false);
+		for (const verdict of [covered, locked]) {
+			expect(mayPost({ ...ok, verdict })).toBe(false);
 			const repo = account();
-			await expect(writePost(repo, input, { tile, verdict }, picture)).rejects.toMatchObject({
+			await expect(writePost(repo, input, { ...ok, verdict }, picture)).rejects.toMatchObject({
 				status: 403
 			});
 			expect(repo.create).not.toHaveBeenCalled();
 		}
-		expect(mayPost(allow)).toBe(true);
+		expect(mayPost(ok)).toBe(true);
+	});
+
+	it('nor one shown to signed-in readers only: a post and its card are public', async () => {
+		const shy = { ...ok, author: { ...author, labels: ['!no-unauthenticated'] } };
+		const shyRecord = { ...ok, labels: ['!no-unauthenticated'] };
+		for (const found of [shy, shyRecord]) {
+			expect(mayPost(found)).toBe(false);
+			const repo = account();
+			await expect(writePost(repo, input, found, picture)).rejects.toMatchObject({
+				status: 403
+			});
+			expect(repo.uploadImage).not.toHaveBeenCalled();
+			expect(repo.create).not.toHaveBeenCalled();
+		}
+	});
+
+	it('an author that could not be checked: not now, rather than never', async () => {
+		const repo = account();
+		await expect(
+			writePost(repo, input, { ...ok, verdict: { action: 'cover' } }, picture)
+		).rejects.toMatchObject({ status: 503 });
+		expect(repo.create).not.toHaveBeenCalled();
 	});
 
 	it('refuses an empty post without a card, and one over 300 characters', async () => {
 		const repo = account();
-		const found = { tile, verdict: allow };
+		const found = ok;
 		await expect(
 			writePost(repo, { ...input, text: ' ', card: false }, found, picture)
 		).rejects.toMatchObject({ status: 400 });
@@ -122,6 +147,40 @@ describe('posting a mini-app', () => {
 		).rejects.toMatchObject({ status: 400 });
 		await writePost(repo, { ...input, text: '' }, found, picture);
 		expect(repo.create).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe('the text’s links', () => {
+	it('the untouched prefill gets its link facet; the composer’s own facets are kept', async () => {
+		const repo = account();
+		await writePost(repo, { ...input, facets: [] }, ok, picture);
+		const start = new TextEncoder().encode('Paper Aces\n').length;
+		expect(repo.create.mock.calls[0][1].facets).toEqual([
+			{
+				index: { byteStart: start, byteEnd: start + link.length },
+				features: [{ $type: 'app.bsky.richtext.facet#link', uri: link }]
+			}
+		]);
+		const own = [
+			{
+				index: { byteStart: 0, byteEnd: 5 },
+				features: [{ $type: 'app.bsky.richtext.facet#tag', tag: 'Paper' }]
+			}
+		];
+		await writePost(repo, { ...input, facets: own }, ok, picture);
+		expect(repo.create.mock.calls[1][1].facets).toEqual(own);
+	});
+
+	it('facets that do not fit the text are replaced by the ones it has', () => {
+		const text = 'é #tag https://x.example';
+		const past = [{ index: { byteStart: 0, byteEnd: 99 }, features: [] }];
+		expect(facetsFor(text, past)).toEqual(detectFacets(text));
+		expect(detectFacets(text).map((f) => f.features[0].$type)).toEqual([
+			'app.bsky.richtext.facet#tag',
+			'app.bsky.richtext.facet#link'
+		]);
+		// Byte offsets, not characters: é is two bytes.
+		expect(detectFacets(text)[0].index).toEqual({ byteStart: 3, byteEnd: 7 });
 	});
 });
 
@@ -139,5 +198,33 @@ describe('the card picture', () => {
 		expect(await cardPicture(undefined, jpeg(10))).toBeUndefined();
 		expect(await cardPicture(tile.preview, jpeg(1_000_001))).toBeUndefined();
 		expect(await cardPicture(tile.preview, jpeg(10, 'image/webp'))).toBeUndefined();
+		expect(await cardPicture(tile.preview, jpeg(10, 'Image/JPEG; q=1'))).toHaveLength(10);
+		expect(await cardPicture('https://cdn.bsky.app.evil.test/x', jpeg(10))).toBeUndefined();
+	});
+
+	it('follows no redirect, and stops reading past the limit whatever the length said', async () => {
+		const fetch = vi.fn(async (_url: string, init?: RequestInit) => {
+			expect(init?.redirect).toBe('manual');
+			return new Response(null, { status: 302, headers: { location: 'https://elsewhere.test/' } });
+		});
+		expect(await cardPicture(tile.preview, fetch as never)).toBeUndefined();
+
+		let pulled = 0;
+		let cancelled = false;
+		const endless = new ReadableStream<Uint8Array>({
+			pull(controller) {
+				pulled++;
+				controller.enqueue(new Uint8Array(64 * 1024));
+			},
+			cancel() {
+				cancelled = true;
+			}
+		});
+		const chunked = vi.fn(
+			async () => new Response(endless, { headers: { 'content-type': 'image/jpeg' } })
+		);
+		expect(await cardPicture(tile.preview, chunked as never)).toBeUndefined();
+		expect(cancelled).toBe(true);
+		expect(pulled).toBeLessThan(20);
 	});
 });

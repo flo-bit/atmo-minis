@@ -9,7 +9,7 @@ const everything = [
 	'repo:ing.dasl.masl',
 	'blob:application/octet-stream'
 ];
-const posting = ['include:app.bsky.authCreatePosts', 'blob:image/*'];
+const posting = ['include:app.bsky.authCreatePosts', 'blob:image/jpeg'];
 
 describe('the permissions', () => {
 	it('sign-in asks for installing and publishing at once; the metadata declares posting too', () => {

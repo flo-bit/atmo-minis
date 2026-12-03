@@ -14,13 +14,10 @@ export async function signIn(handle: string, options?: LoginOptions) {
 /**
  * Signing in again, for a write the session has no permission for: a session from before
  * sign-in asked for everything, or one with posting switched off. `posting` keeps or adds it.
+ * No handle: the server signs in the session's own account again, and no other.
  */
-export function signInAgain(
-	viewer: { did: string; handle?: string },
-	posting: boolean,
-	returnTo?: string
-) {
-	return login(viewer.handle ?? viewer.did, {
+export function signInAgain(posting: boolean, returnTo?: string) {
+	return login(undefined, {
 		scope: getLoginScopes(posting ? [BLUESKY_SCOPE] : []).join(' '),
 		...(returnTo ? { returnTo } : {})
 	});

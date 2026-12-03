@@ -1,9 +1,9 @@
 import { error } from '@sveltejs/kit';
 import { isBlobRef } from '../publish/record.js';
-import { linkCard } from '../post.js';
+import { facetsFor, linkCard, type Facet } from '../post.js';
 import { POST } from '../site.js';
 import type { TileDetail } from '../tile.js';
-import type { Verdict } from '../moderation.js';
+import { verdict as judge, type Author, type Verdict } from '../moderation.js';
 import { needsSignIn } from './reauth.js';
 import type { Repo } from './repo.js';
 
@@ -13,33 +13,58 @@ import type { Repo } from './repo.js';
 export const THUMB_BYTES = 1_000_000;
 export const MAX_GRAPHEMES = 300;
 
-export type Facet = {
-	index: { byteStart: number; byteEnd: number };
-	features: ({ $type: string } & Record<string, unknown>)[];
-};
+export type { Facet };
 export type PostInput = { text: string; facets: Facet[]; languages?: string[]; card: boolean };
 
-/** Only a mini-app nothing covers: a covered or locked one is not posted from here. */
-export const mayPost = (verdict: Verdict) => verdict.action === 'allow';
+export type Postable = { verdict: Verdict; author: Author; labels: readonly string[] };
 
-/** The picture of the card from Bluesky's image CDN, as JPEG bytes; undefined when there is none. */
+/**
+ * Only a mini-app nothing covers, and one anybody may see: a covered or locked one is not
+ * posted from here, nor one its author shows signed-in readers only (`!no-unauthenticated`): a
+ * post and its card are public.
+ */
+export const mayPost = ({ verdict, author, labels }: Postable) =>
+	verdict.action === 'allow' &&
+	judge(author, labels, { signedIn: false, context: 'page' }).action === 'allow';
+
+const CDN = 'https://cdn.bsky.app';
+
+/**
+ * The picture of the card from Bluesky's image CDN, as JPEG bytes; undefined when there is none.
+ * From that host only, with no redirect followed, and read only up to the limit.
+ */
 export async function cardPicture(
 	url: string | undefined,
 	fetch: typeof globalThis.fetch
 ): Promise<Uint8Array | undefined> {
-	if (!url?.startsWith('https://cdn.bsky.app/')) return undefined;
-	const response = await fetch(url, { signal: AbortSignal.timeout(10_000) });
+	if (!url || !URL.canParse(url) || new URL(url).origin !== CDN) return undefined;
+	const response = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(10_000) });
+	const type = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
 	const length = Number(response.headers.get('content-length') ?? 0);
-	if (
-		!response.ok ||
-		response.headers.get('content-type') !== 'image/jpeg' ||
-		length > THUMB_BYTES
-	) {
+	if (response.status !== 200 || type !== 'image/jpeg' || length > THUMB_BYTES || !response.body) {
 		await response.body?.cancel();
 		return undefined;
 	}
-	const bytes = new Uint8Array(await response.arrayBuffer());
-	return bytes.byteLength <= THUMB_BYTES ? bytes : undefined;
+	const chunks: Uint8Array[] = [];
+	let received = 0;
+	const reader = response.body.getReader();
+	for (;;) {
+		const { done, value } = await reader.read();
+		if (done) break;
+		received += value.byteLength;
+		if (received > THUMB_BYTES) {
+			await reader.cancel();
+			return undefined;
+		}
+		chunks.push(value);
+	}
+	const bytes = new Uint8Array(received);
+	let at = 0;
+	for (const chunk of chunks) {
+		bytes.set(chunk, at);
+		at += chunk.byteLength;
+	}
+	return bytes;
 }
 
 /**
@@ -49,14 +74,18 @@ export async function cardPicture(
 export async function writePost(
 	repo: Repo,
 	input: PostInput,
-	found: { tile: TileDetail; verdict: Verdict },
+	found: Postable & { tile: TileDetail },
 	picture: () => Promise<Uint8Array | undefined>
 ) {
-	if (!mayPost(found.verdict)) error(403, 'This mini-app cannot be posted.');
+	// Its author could not be checked: nothing of it goes out until it can.
+	if (found.verdict.action === 'cover')
+		error(503, 'This mini-app cannot be shown right now. Try again in a moment.');
+	if (!mayPost(found)) error(403, 'This mini-app cannot be posted.');
 	if (!(await repo.can('post'))) needsSignIn('post');
 	if (!input.text.trim() && !input.card) error(400, 'Write something first.');
 	if ([...new Intl.Segmenter().segment(input.text)].length > MAX_GRAPHEMES)
 		error(400, `A post is ${MAX_GRAPHEMES} characters at most.`);
+	const facets = facetsFor(input.text, input.facets);
 	let thumb: unknown;
 	if (input.card) {
 		try {
@@ -69,7 +98,7 @@ export async function writePost(
 	const record = {
 		$type: POST,
 		text: input.text,
-		...(input.facets.length ? { facets: input.facets } : {}),
+		...(facets.length ? { facets } : {}),
 		...(input.languages?.length ? { langs: input.languages } : {}),
 		createdAt: new Date().toISOString(),
 		...(input.card

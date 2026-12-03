@@ -130,8 +130,13 @@ await page.waitForTimeout(2000);
 await page.getByLabel('Description').fill('Changed in the edit form.');
 await shot('edit-desktop-light');
 await page.getByRole('button', { name: 'Save' }).click();
-await page.waitForURL(/published=1/);
+await page.waitForURL((url) => !url.pathname.endsWith('/edit'));
 await page.waitForLoadState('networkidle');
+await page
+	.getByText('Changed in the edit form.')
+	.first()
+	.waitFor({ timeout: 10_000 })
+	.catch(() => {});
 log(
 	'same address after update:',
 	page.url().split('?')[0] === published,

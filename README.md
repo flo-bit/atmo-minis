@@ -269,7 +269,7 @@ available", with Uninstall; their install records are theirs.
 **Sign-in asks for everything at once** (`requiredScopes`, `getLoginScopes` in `src/lib/site.ts`):
 `atproto`, `repo:ing.dasl.install?action=create&action=delete`, `repo:ing.dasl.masl` and
 `blob:application/octet-stream`. The sign-in dialog lists them as "Mini-apps (required)" and
-"Post to Bluesky" (`include:app.bsky.authCreatePosts` and `blob:image/*`, for the post's card
+"Post to Bluesky" (`include:app.bsky.authCreatePosts` and `blob:image/jpeg`, for the post's card
 picture), a switch that is on by default (`src/lib/permissions.ts`, Kit's `LoginPermission`, as
 atmo.rsvp does it). The client metadata declares all six. No permission is asked for later.
 
@@ -343,11 +343,16 @@ Kit's `PostComposerDialog` (`src/lib/components/PostButton.svelte`) with the min
 address, and its link card (name, description, picture). The post is written by this app's
 server (`postTile` in `src/lib/apps.remote.ts`, `src/lib/server/post.ts`), as an
 `app.bsky.feed.post` with an `app.bsky.embed.external` card; its picture is the first
-screenshot's JPEG from Bluesky's image CDN (at most 1,000,000 bytes), uploaded to the account,
-and left out if that fails. A card the author removed is not added back. Shown only to a
-signed-in account, and only for a mini-app nothing covers: a covered or locked one is refused
-by the server too. With posting switched off at sign-in, the button opens "Sign in again",
-which comes back with the composer open (`?post=1`).
+screenshot's JPEG from Bluesky's image CDN (from that host only, no redirect followed, read up
+to 1,000,000 bytes), uploaded to the account, and left out if that fails. A card the author
+removed is not added back. Kit's composer sends no facets for the text it opened with until it
+is edited, so links and hashtags are found in the text (`facetsFor` in `src/lib/post.ts`, Kit's
+`detectTokens`), in the browser and again on the server. Shown only to a signed-in account, and
+only for a mini-app nothing covers and anybody may see: a covered or locked one, or one shown
+to signed-in readers only (`!no-unauthenticated`), is refused by the server too. One post at a
+time for an account in an isolate, and 60 a minute (`API_LIMIT`, key `post:{did}`). With posting
+switched off at sign-in, the button opens "Sign in again", which comes back with the composer
+open (`?post=1`, then taken off the address).
 
 ## Public API
 

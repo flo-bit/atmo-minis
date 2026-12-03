@@ -29,7 +29,7 @@ export const requiredScopes = ['atproto', INSTALL_SCOPE, ...PUBLISH_SCOPES];
 export const POST = 'app.bsky.feed.post';
 /** Bluesky's own set for writing posts, and the link card's picture. Optional, on by default. */
 export const BLUESKY_SCOPE = 'include:app.bsky.authCreatePosts';
-export const BLUESKY_SCOPES = [BLUESKY_SCOPE, 'blob:image/*'] as const;
+export const BLUESKY_SCOPES = [BLUESKY_SCOPE, 'blob:image/jpeg'] as const;
 
 /** Everything the app may ask for: what the client metadata declares. */
 export const scopes = [...requiredScopes, ...BLUESKY_SCOPES];

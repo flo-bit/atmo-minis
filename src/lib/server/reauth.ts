@@ -9,7 +9,7 @@ export type Grant = 'install' | 'publish' | 'post';
  * keeps that choice (unknown: asked for, as the sign-in dialog's default).
  */
 export function needsSignIn(what: Exclude<Grant, 'install'>, posting?: boolean): never {
-	error(403, what === 'post' ? 'Sign in again to post to Bluesky.' : 'Sign in again to publish.', {
+	error(403, what === 'post' ? 'Sign in again to post to Bluesky' : 'Sign in again to publish', {
 		reauth: what,
 		...(posting === undefined ? {} : { posting })
 	});

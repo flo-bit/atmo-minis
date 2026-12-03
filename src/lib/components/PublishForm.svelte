@@ -22,7 +22,6 @@
 
 <script lang="ts">
 	import { goto } from '$app/navigation';
-	import { page } from '$app/state';
 	import { Button, Icon, Input, Label, Select, Textarea } from '@atmo-dev/kit';
 	import { Camera, FolderOpen, ImagePlus } from '@sketchyicons/svelte';
 	import { existingBlobs, haveBlob, publishTile } from '../apps.remote.js';
@@ -262,11 +261,10 @@
 	let reauth = $state<App.Error>();
 	let signingIn = $state(false);
 	async function again() {
-		const viewer = page.data.viewer as { did: string; handle?: string } | null;
-		if (!viewer || signingIn) return;
+		if (signingIn) return;
 		signingIn = true;
 		try {
-			await signInAgain(viewer, reauth?.posting ?? canPost);
+			await signInAgain(reauth?.posting ?? canPost);
 		} catch (cause) {
 			problem = cause instanceof Error ? cause.message : 'Could not sign in.';
 		} finally {
@@ -380,7 +378,10 @@
 					resources
 				}
 			});
-			await goto(`${tilePath(written.did, written.rkey)}?published=1`, { refreshAll: true });
+			// "Published. Post it?" after a first publish, not after an edit.
+			await goto(`${tilePath(written.did, written.rkey)}${existing ? '' : '?published=1'}`, {
+				refreshAll: true
+			});
 		} catch (cause) {
 			failed = true;
 			uploaded = done.size > 0;

@@ -11,7 +11,7 @@ import { loginPermissions } from '../permissions.js';
 
 const everything =
 	'atproto repo:ing.dasl.install?action=create&action=delete repo:ing.dasl.masl blob:application/octet-stream';
-const posting = 'include:app.bsky.authCreatePosts blob:image/*';
+const posting = 'include:app.bsky.authCreatePosts blob:image/jpeg';
 
 async function signInAs(handle: string, { switchOff = false } = {}) {
 	render(LoginDialog, {

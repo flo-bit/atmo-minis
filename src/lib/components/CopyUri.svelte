@@ -8,6 +8,7 @@
 
 	let copied = $state(false);
 	let timer: ReturnType<typeof setTimeout> | undefined;
+	$effect(() => () => clearTimeout(timer));
 
 	async function copy() {
 		try {
@@ -24,3 +25,4 @@
 <IconButton label={copied ? 'Copied' : 'Copy at-URI'} onclick={copy}>
 	<Icon img={copied ? Check : Copy} size={18} />
 </IconButton>
+<span role="status" class="sr-only">{copied ? 'at-URI copied' : ''}</span>

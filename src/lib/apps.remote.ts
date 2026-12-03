@@ -225,7 +225,7 @@ const facet = v.object({
 			v.variant('$type', [
 				v.object({
 					$type: v.literal('app.bsky.richtext.facet#link'),
-					uri: v.pipe(v.string(), v.maxLength(3000))
+					uri: v.pipe(v.string(), v.maxLength(3000), v.regex(/^https?:\/\//))
 				}),
 				v.object({
 					$type: v.literal('app.bsky.richtext.facet#tag'),
@@ -240,6 +240,9 @@ const facet = v.object({
 		v.maxLength(3)
 	)
 });
+
+/** Accounts with a post under way in this isolate. */
+const posting = new Set<string>();
 
 /**
  * A Bluesky post about a mini-app from the signed-in account, with its link card, written by
@@ -261,16 +264,25 @@ export const postTile = command(
 	}),
 	async ({ uri, ...input }) => {
 		const repo = viewer();
-		const { did, rkey } = parseTilePointer(uri)!;
-		const found = await getTile(await index(), did, rkey, {
-			signedIn: true,
-			choices: await readerChoices(repo.did)
-		});
-		if (!found || found.verdict.action === 'hide') error(404, 'This mini-app is not available.');
-		const { fetch } = getRequestEvent();
-		const written = await writePost(repo, input, found, () =>
-			cardPicture(found.tile.preview, fetch)
-		);
-		return { uri: written.uri };
+		// Each post reads the index, a profile, and a picture of up to 1 MB: one at a time for an
+		// account in an isolate, and 60 a minute (the API's namespace, under a key of its own).
+		if (posting.has(repo.did) || (await overLimit('API_LIMIT', `post:${repo.did}`)))
+			error(429, 'Too many posts at once. Try again in a minute.');
+		posting.add(repo.did);
+		try {
+			const { did, rkey } = parseTilePointer(uri)!;
+			const found = await getTile(await index(), did, rkey, {
+				signedIn: true,
+				choices: await readerChoices(repo.did)
+			});
+			if (!found || found.verdict.action === 'hide') error(404, 'This mini-app is not available.');
+			const { fetch } = getRequestEvent();
+			const written = await writePost(repo, input, found, () =>
+				cardPicture(found.tile.preview, fetch)
+			);
+			return { uri: written.uri };
+		} finally {
+			posting.delete(repo.did);
+		}
 	}
 );

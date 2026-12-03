@@ -35,7 +35,21 @@
 	let confirming = $state(false);
 	let deleting = $state(false);
 	let problem = $state('');
+	let posted = $state(false);
 	let reauth = $state<App.Error>();
+	let signingIn = $state(false);
+	async function again() {
+		if (signingIn) return;
+		signingIn = true;
+		try {
+			await signInAgain(reauth?.posting ?? data.viewer?.canPost ?? true);
+		} catch (cause) {
+			problem = cause instanceof Error ? cause.message : 'Could not sign in.';
+			reauth = undefined;
+		} finally {
+			signingIn = false;
+		}
+	}
 	let copied = $state(false);
 
 	async function share() {
@@ -72,8 +86,16 @@
 			class="flex flex-wrap items-center justify-between gap-3 rounded-ui border border-base-300 px-4 py-3 dark:border-base-800"
 		>
 			{#if data.postable && data.viewer}
-				<span class="text-sm font-medium">Published. Post it?</span>
-				<PostButton {tile} viewer={data.viewer} label="Post it" size="sm" />
+				<span class="text-sm font-medium">
+					{posted ? 'Published and posted.' : 'Published. Post it?'}
+				</span>
+				<PostButton
+					{tile}
+					viewer={data.viewer}
+					label="Post it"
+					size="sm"
+					onposted={() => (posted = true)}
+				/>
 			{:else}
 				<span class="text-sm font-medium">Published.</span>
 			{/if}
@@ -194,13 +216,8 @@
 		</p>{/if}
 	<div class="flex justify-end gap-2">
 		<Button variant="ghost" onclick={() => (confirming = false)}>Cancel</Button>
-		{#if reauth && data.viewer}
-			<Button
-				onclick={() =>
-					data.viewer && signInAgain(data.viewer, reauth?.posting ?? data.viewer.canPost)}
-			>
-				{reauth.message}
-			</Button>
+		{#if reauth}
+			<Button loading={signingIn} onclick={again}>Sign in again</Button>
 		{:else}
 			<Button loading={deleting} onclick={remove}>Delete</Button>
 		{/if}

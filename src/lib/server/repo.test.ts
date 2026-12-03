@@ -65,7 +65,7 @@ describe('a write the session has no permission for', () => {
 		};
 		await expect(uploadBlob(refusing as never, new Uint8Array(1))).rejects.toMatchObject({
 			status: 403,
-			body: { message: 'Sign in again to publish.', reauth: 'publish' }
+			body: { message: 'Sign in again to publish', reauth: 'publish' }
 		});
 		await expect(
 			uploadBlob(refusing as never, new Uint8Array(1), undefined, {

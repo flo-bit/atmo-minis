@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { replaceState } from '$app/navigation';
 	import { page } from '$app/state';
 	import {
 		Button,
@@ -12,7 +13,7 @@
 	import type { Viewer } from '../../routes/+layout.server.js';
 	import { postTile } from '../apps.remote.js';
 	import { reauthOf, signInAgain } from '../auth.js';
-	import { linkCard, postText } from '../post.js';
+	import { facetsFor, linkCard, postText, type Facet } from '../post.js';
 	import { tileUri } from '../site.js';
 	import type { TileDetail } from '../tile.js';
 
@@ -22,16 +23,25 @@
 		tile,
 		viewer,
 		label = 'Post to Bluesky',
-		size
+		size,
+		onposted
 	}: {
 		tile: Pick<TileDetail, 'did' | 'rkey' | 'name' | 'description' | 'preview'>;
 		viewer: Viewer;
 		label?: string;
 		size?: 'sm';
+		onposted?: () => void;
 	} = $props();
 
 	const searchActors = createActorSearch();
-	let open = $state(page.url.searchParams.has('post'));
+	// Back from signing in again for posting: the composer opens, once, unless sign-in failed.
+	let open = $state(page.url.searchParams.has('post') && !page.url.searchParams.has('error'));
+	$effect(() => {
+		if (!page.url.searchParams.has('post')) return;
+		const url = new URL(location.href);
+		url.searchParams.delete('post');
+		replaceState(url.pathname + url.search, {});
+	});
 	let posted = $state(false);
 	let signingIn = $state(false);
 	let problem = $state('');
@@ -46,7 +56,7 @@
 		const back = new URL(page.url.href);
 		back.searchParams.set('post', '1');
 		try {
-			await signInAgain(viewer, true, back.pathname + back.search);
+			await signInAgain(true, back.pathname + back.search);
 		} catch (cause) {
 			problem = cause instanceof Error ? cause.message : 'Could not sign in.';
 		} finally {
@@ -60,7 +70,8 @@
 			await postTile({
 				uri: tileUri(tile.did, tile.rkey),
 				text: post.text,
-				facets: post.facets as never,
+				// Kit's composer has none for the text it opened with until it is edited.
+				facets: facetsFor(post.text, post.facets as Facet[]) as never,
 				languages,
 				card: !!post.link
 			});
@@ -76,6 +87,7 @@
 			);
 		}
 		posted = true;
+		onposted?.();
 	}
 </script>
 
@@ -107,11 +119,7 @@
 		onsubmit={submit}
 	/>
 {:else}
-	<Modal
-		bind:open
-		title="Post to Bluesky"
-		description="Posting was switched off when you signed in."
-	>
+	<Modal bind:open title="Post to Bluesky" description="Posting isn’t enabled for this sign-in.">
 		{#if problem}<p role="alert" class="mb-3 text-sm text-red-700 dark:text-red-400">
 				{problem}
 			</p>{/if}

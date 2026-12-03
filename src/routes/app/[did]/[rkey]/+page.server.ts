@@ -64,7 +64,7 @@ export const load: PageServerLoad = async ({ params, fetch, url }) => {
 		installed,
 		mine,
 		// Posted to Bluesky from here only when nothing covers it, for the author too.
-		postable: !!viewer && mayPost(verdict)
+		postable: !!viewer && mayPost(found)
 	};
 };
 
