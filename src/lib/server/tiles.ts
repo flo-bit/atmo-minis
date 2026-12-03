@@ -2,7 +2,14 @@ import type { Database, RecordRow } from '@atmo-dev/contrail';
 import { listed } from '../contrail.config.js';
 import { extractSelfLabels, verdict, type Author, type Verdict } from '../moderation.js';
 import { INSTALL, TILE, tileUri } from '../site.js';
-import { tileCard, tileDetail, type TileCard, type TileDetail } from '../tile.js';
+import {
+	category as cleanCategory,
+	spellings,
+	tileCard,
+	tileDetail,
+	type TileCard,
+	type TileDetail
+} from '../tile.js';
 import { loadAuthors } from './authors.js';
 
 // Every list of mini-apps the site and the public API show comes through here, so that the
@@ -89,25 +96,31 @@ export async function listTiles(
 	{ db, contrail }: Index,
 	options: ListOptions,
 	deps: Deps = {}
-): Promise<{ tiles: Listed[]; cursor?: string }> {
+): Promise<{ tiles: Listed[]; cursor?: string; incomplete?: boolean }> {
 	const authors = deps.authors ?? loadAuthors;
 	const where = listed();
 	if (options.category) {
+		const names = spellings(options.category);
 		where.conditions.push(
-			`EXISTS (SELECT 1 FROM json_each(r.record, '$.tile.categories') c WHERE LOWER(c.value) = ?)`
+			`EXISTS (SELECT 1 FROM json_each(r.record, '$.tile.categories') c
+				WHERE LOWER(c.value) IN (${names.map(() => '?').join(', ')}))`
 		);
-		where.params.push(options.category);
+		where.params.push(...names);
 	}
 	const search = options.search ? searchQuery(options.search) : undefined;
 	if (options.search && !search) return { tiles: [] };
 	const tiles: Listed[] = [];
 	let cursor = options.cursor;
+	/** An author could not be looked up: the page is missing what would otherwise be on it. */
+	let incomplete = false;
 	for (let round = 0; round < MAX_ROUNDS && tiles.length < options.limit; round++) {
 		const missing = options.limit - tiles.length;
 		const page = await contrail.query(
 			'tile',
 			{
-				limit: Math.min(50, Math.max(missing + 4, 12)),
+				// Search results are ranked by the database and their cursor is its own, so a page of
+				// them is never cut short here: only as many as are still missing are asked for.
+				limit: search ? missing : Math.min(50, Math.max(missing + 4, 12)),
 				cursor,
 				...(options.did ? { did: options.did } : {}),
 				...(search ? { search } : {}),
@@ -127,20 +140,20 @@ export async function listTiles(
 			const author = known.get(row.did);
 			const card = tileCard(parsed);
 			if (!card || !author) continue;
+			if (author.state === 'unknown') incomplete = true;
 			const decision = verdict(author, extractSelfLabels(parsed.value), {
 				signedIn: options.signedIn
 			});
 			if (decision.action !== 'allow') continue;
 			tiles.push({ ...card, author: authorView(author) });
 			if (tiles.length === options.limit) {
-				// Search results are ranked by the database; a page of them ends where the query's does.
 				if (index < rows.length - 1 && !search) cursor = cursorAfter(row, options);
 				break;
 			}
 		}
 		if (!cursor) break;
 	}
-	return { tiles, ...(cursor ? { cursor } : {}) };
+	return { tiles, ...(cursor ? { cursor } : {}), ...(incomplete ? { incomplete } : {}) };
 }
 
 export type TilePage = { tile: TileDetail; author: Author; verdict: Verdict; labels: string[] };
@@ -176,22 +189,35 @@ export async function getTile(
 	return { tile, author, labels, verdict: verdict(author, labels, { signedIn: deps.signedIn }) };
 }
 
-/** Categories in use, most used first, counting each listed mini-app once. */
-export async function listCategories({ db }: Index, limit = 12): Promise<string[]> {
+/** Categories in use by at least two authors, most used first. */
+export async function listCategories({ db }: Index, limit = 10): Promise<string[]> {
 	const where = listed();
+	// Authors are counted, so a mini-app published twice changes nothing: the comparison that
+	// finds those (the first condition, and by far the most expensive) is left out.
+	const rest = where.conditions.slice(1);
 	const { results } = await db
 		.prepare(
-			`SELECT LOWER(c.value) AS name, COUNT(DISTINCT r.did) AS authors, COUNT(*) AS tiles
+			`SELECT LOWER(c.value) AS name, r.did AS did
 			FROM records_tile r, json_each(r.record, '$.tile.categories') c
 			WHERE c.type = 'text' AND LENGTH(c.value) BETWEEN 1 AND 32
 			AND NOT EXISTS (SELECT 1 FROM moderation_hidden mh WHERE mh.subject IN (r.did, r.uri)
 				AND (mh.exp IS NULL OR mh.exp > unixepoch()))
-			AND ${where.conditions.join(' AND ')}
-			GROUP BY name HAVING tiles >= 3 ORDER BY authors DESC, tiles DESC, name LIMIT ?`
+			${rest.map((condition) => `AND ${condition}`).join(' ')}
+			GROUP BY name, did LIMIT 5000`
 		)
-		.bind(...where.params, limit)
-		.all<{ name: string }>();
-	return (results ?? []).map((row) => row.name);
+		.bind(...where.params)
+		.all<{ name: string; did: string }>();
+	const authors = new Map<string, Set<string>>();
+	for (const row of results ?? []) {
+		const name = cleanCategory(row.name);
+		if (!name) continue;
+		authors.set(name, (authors.get(name) ?? new Set()).add(row.did));
+	}
+	return [...authors]
+		.filter(([, dids]) => dids.size >= 2)
+		.sort((a, b) => b[1].size - a[1].size || (a[0] < b[0] ? -1 : 1))
+		.slice(0, limit)
+		.map(([name]) => name);
 }
 
 /** The install records an account has for mini-apps, newest first: its library. */
@@ -248,11 +274,10 @@ export async function library(
 		index.db
 	);
 	const byUri = new Map(records.map((row) => [row.uri, row]));
-	const authors = await (deps.authors ?? loadAuthors)(
-		[...new Set(records.map((row) => row.did))],
-		{ fetch: deps.fetch }
-	);
-	return uris.flatMap((uri) => {
+	const authors = await (deps.authors ?? loadAuthors)([...new Set(records.map((row) => row.did))], {
+		fetch: deps.fetch
+	});
+	return uris.flatMap((uri): (Listed & { warning?: string })[] => {
 		const row = byUri.get(uri);
 		if (!row) return [];
 		const parsed = parse(row);

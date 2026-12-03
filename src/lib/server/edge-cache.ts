@@ -8,7 +8,9 @@
 export async function cachedRead<T>(
 	key: string,
 	ttlSeconds: number,
-	load: () => T | Promise<T>
+	load: () => T | Promise<T>,
+	/** Whether a loaded value may be kept; one that is missing something is loaded again. */
+	keep: (value: T) => boolean = () => true
 ): Promise<T> {
 	const cache =
 		typeof caches !== 'undefined' && 'default' in caches
@@ -26,7 +28,7 @@ export async function cachedRead<T>(
 		}
 	}
 	const value = await load();
-	if (value != null)
+	if (value != null && keep(value))
 		await cache
 			.put(
 				request,

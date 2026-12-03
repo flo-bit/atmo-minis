@@ -99,7 +99,13 @@ export function authorsOf(special: Record<string, Partial<Author> | 'gone' | 'un
 				if (given === 'unknown') return [d, { did: d, state: 'unknown' }];
 				return [
 					d,
-					{ did: d, state: 'known', handle: `${d.slice(8, 14)}.test`, labels: [], ...given } as Author
+					{
+						did: d,
+						state: 'known',
+						handle: `${d.slice(8, 14)}.test`,
+						labels: [],
+						...given
+					} as Author
 				];
 			})
 		);

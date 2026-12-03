@@ -83,7 +83,9 @@ describe('who published a mini-app', () => {
 	});
 
 	it('asks for 25 at a time, and leaves what is over the budget unknown', async () => {
-		const dids = Array.from({ length: 60 }, (_, i) => did(`n${String.fromCharCode(97 + (i % 26))}${String.fromCharCode(97 + Math.floor(i / 26))}`));
+		const dids = Array.from({ length: 60 }, (_, i) =>
+			did(`n${String.fromCharCode(97 + (i % 26))}${String.fromCharCode(97 + Math.floor(i / 26))}`)
+		);
 		const fetcher = vi.fn<typeof fetch>(async (input) => {
 			const asked = new URL(String(input)).searchParams.getAll('actors');
 			return Response.json({ profiles: asked.map((d) => ({ did: d, handle: 'x.test' })) });

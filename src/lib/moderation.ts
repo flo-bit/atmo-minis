@@ -102,4 +102,3 @@ export function verdict(
 		return { action: 'warn', warning: [...new Set(warned.map((l) => WARN_LABELS[l]))].join(', ') };
 	return { action: 'allow' };
 }
-

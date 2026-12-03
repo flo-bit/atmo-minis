@@ -185,7 +185,9 @@ describe('moderation on lists', () => {
 	it('leaves out what the index itself hides (a moderator’s action, a deactivated account)', async () => {
 		const index = await setup(events);
 		await index.db
-			.prepare(`INSERT INTO moderation_hidden (subject, kind, cid, exp) VALUES (?, 'account', '', NULL)`)
+			.prepare(
+				`INSERT INTO moderation_hidden (subject, kind, cid, exp) VALUES (?, 'account', '', NULL)`
+			)
 			.bind(did('clean'))
 			.run()
 			.catch(async () => {
@@ -280,24 +282,47 @@ describe('search and categories', () => {
 		expect(await find('***')).toEqual([]);
 	});
 
+	it('pages through search results without skipping any, past rows that are left out', async () => {
+		const many = Array.from({ length: 20 }, (_, i) =>
+			tile(i % 2 ? 'alice' : 'unknown', `3a${String(i).padStart(2, '0')}`, `Puzzle ${i}`, {
+				start: `bafkrei${i}`
+			})
+		);
+		const index = await setup(many);
+		const special = authorsOf({ unknown: 'unknown' });
+		const seen: string[] = [];
+		let cursor: string | undefined;
+		for (let page = 0; page < 12; page++) {
+			const next = await listTiles(
+				index,
+				{ sort: 'popular', limit: 3, search: 'puzzle', cursor },
+				{ authors: special }
+			);
+			seen.push(...names(next.tiles));
+			cursor = next.cursor;
+			if (!cursor) break;
+		}
+		expect(new Set(seen).size).toBe(10);
+		expect(seen).toHaveLength(10);
+	});
+
 	it('quotes every word, so that nothing a reader types is query syntax', () => {
 		expect(searchQuery('paper AND "aces" NOT x*')).toBe('"paper"* "AND"* "aces"* "NOT"* "x"*');
 		expect(searchQuery(' - ')).toBeUndefined();
 	});
 
-	it('filters by category and lists the ones in use', async () => {
+	it('filters by category and lists the ones two authors or more use, spellings as one', async () => {
 		const index = await setup([
 			tile('alice', '3aaa', 'One', { start: 'bafkreia' }),
 			tile('alice', '3aab', 'Two', { start: 'bafkreib' }),
-			tile('bob', '3baa', 'Three', { start: 'bafkreic' }),
+			tile('bob', '3baa', 'Three', { start: 'bafkreic', extra: { categories: ['Games'] } }),
 			tile('bob', '3bab', 'Tool', { start: 'bafkreid', extra: { categories: ['Utilities'] } })
 		]);
-		expect(await listCategories(index)).toEqual(['game']);
-		const { tiles } = await listTiles(
-			index,
-			{ sort: 'new', limit: 10, category: 'utilities' },
-			{ authors }
-		);
-		expect(names(tiles)).toEqual(['Tool']);
+		expect(await listCategories(index)).toEqual(['games']);
+		const find = async (category: string) =>
+			names((await listTiles(index, { sort: 'new', limit: 10, category }, { authors })).tiles);
+		expect(await find('utilities')).toEqual(['Tool']);
+		// "game" and "Games" are the same category.
+		expect((await find('games')).sort()).toEqual(['One', 'Three', 'Two']);
 	});
 });

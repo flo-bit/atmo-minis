@@ -51,11 +51,6 @@ type Preset = 'feed_thumbnail' | 'feed_fullsize' | 'avatar_thumbnail' | 'avatar'
 export const imageUrl = (did: string, cid: string, preset: Preset, format = 'webp') =>
 	`https://cdn.bsky.app/img/${preset}/plain/${did}/${cid}@${format}`;
 
-/** Where "Post it" opens a composer with the link in it. */
-export const postIntents = (url: string, name: string) => {
-	const text = encodeURIComponent(`${name} ${url}`);
-	return [
-		{ label: 'mu', href: `https://mu.social/intent/compose?text=${text}` },
-		{ label: 'Bluesky', href: `https://bsky.app/intent/compose?text=${text}` }
-	];
-};
+/** Where "Post it" opens a composer with the link in it: mu, Florian's Bluesky client. */
+export const postIntent = (url: string, name: string) =>
+	`https://mu.social/intent/compose?text=${encodeURIComponent(`${name}\n${url}`)}`;

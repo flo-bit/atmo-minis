@@ -3,7 +3,8 @@ import { recordsTableName, visibleRecordSql, type ContrailConfig } from '@atmo-d
 // The index of every mini-app (DASL web tile) and of who installed which. Loaded by the
 // Contrail CLI as well as the app, so it imports nothing from the app.
 
-const TILE_URI = /^at:\/\/did:(?:plc:[a-z2-7]{24}|web:[a-z0-9.-]{1,253})\/ing\.dasl\.masl\/[A-Za-z0-9._:~-]{1,512}$/;
+const TILE_URI =
+	/^at:\/\/did:(?:plc:[a-z2-7]{24}|web:[a-z0-9.-]{1,253})\/ing\.dasl\.masl\/[A-Za-z0-9._:~-]{1,512}$/;
 
 /** The operator's own list: accounts whose mini-apps are never stored or shown. */
 export const EXCLUDED_DIDS: string[] = [];

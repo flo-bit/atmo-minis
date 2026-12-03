@@ -29,7 +29,14 @@ function sizingOf(value: unknown): Sizing | undefined {
 	const given = object(value);
 	if (!given) return undefined;
 	const sizing: Sizing = {};
-	for (const key of ['width', 'height', 'minWidth', 'minHeight', 'maxWidth', 'maxHeight'] as const) {
+	for (const key of [
+		'width',
+		'height',
+		'minWidth',
+		'minHeight',
+		'maxWidth',
+		'maxHeight'
+	] as const) {
 		const number = integer(given[key]);
 		if (number) sizing[key] = number;
 	}
@@ -53,10 +60,24 @@ function pictureCid(resources: Json, src: unknown): string | undefined {
 }
 
 export const MAX_CATEGORIES = 8;
+/** The same category under another spelling: lists and the filter treat them as one. */
+const SAME: Record<string, string> = {
+	game: 'games',
+	tool: 'tools',
+	utility: 'utilities',
+	toy: 'toys'
+};
+/** A category as it is shown and filtered by: lower case, one spelling. */
 export const category = (value: unknown) => {
 	const text = line(value, 32)?.toLowerCase();
-	return text && /^[\p{L}\p{N}][\p{L}\p{N} &+-]*$/u.test(text) ? text : undefined;
+	if (!text || !/^[\p{L}\p{N}][\p{L}\p{N} &+-]*$/u.test(text)) return undefined;
+	return SAME[text] ?? text;
 };
+/** Every spelling a record may have for a category. */
+export const spellings = (name: string) => [
+	name,
+	...Object.keys(SAME).filter((other) => SAME[other] === name)
+];
 
 /** A mini-app as a card shows it. Small: lists and the public API carry these. */
 export type TileCard = {
