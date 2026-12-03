@@ -1,0 +1,129 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { authorsOf, did, install, setup, tile, tileAt } from '../../../../test/index.js';
+
+// The pages themselves: what a labelled, hidden or unchecked author's mini-app answers with.
+const state = vi.hoisted(() => ({
+	index: undefined as unknown,
+	viewer: null as string | null,
+	authors: undefined as unknown
+}));
+vi.mock('#lib/server/contrail/runtime.js', () => ({ index: async () => state.index }));
+vi.mock('#lib/server/repo.js', () => ({ viewerDid: () => state.viewer }));
+vi.mock('#lib/server/authors.js', () => ({
+	loadAuthors: (dids: string[]) => (state.authors as (d: string[]) => unknown)(dids),
+	loadAuthor: async (d: string) =>
+		(await (state.authors as (d: string[]) => Promise<Map<string, unknown>>)([d])).get(d)
+}));
+
+import { load as loadApp } from './+page.server.js';
+import { load as loadProfile } from '../../../profile/[actor]/+page.server.js';
+
+const app = (name: string, rkey = '3aaa') =>
+	loadApp({
+		params: { did: did(name), rkey },
+		fetch,
+		url: new URL(`https://apps.atmo.tools/app/${did(name)}/${rkey}`)
+	} as never) as Promise<Record<string, unknown>>;
+const profile = (name: string) =>
+	loadProfile({ params: { actor: did(name) }, fetch } as never) as Promise<Record<string, unknown>>;
+const status = async (run: Promise<unknown>) =>
+	run.then(
+		() => 200,
+		(cause) => (cause as { status?: number }).status
+	);
+
+beforeEach(async () => {
+	state.viewer = null;
+	state.authors = authorsOf({
+		hidden: { labels: ['!hide'] },
+		takendown: { labels: ['!takedown'] },
+		adult: { labels: ['porn'] },
+		gone: 'gone',
+		unknown: 'unknown',
+		private: { labels: ['!no-unauthenticated'] }
+	});
+	state.index = await setup([
+		...['clean', 'hidden', 'takendown', 'adult', 'gone', 'unknown', 'private'].map((name) =>
+			tile(name, '3aaa', `${name} game`)
+		),
+		tile('clean', '3aab', 'Labels itself', { start: 'bafkreib', labels: ['nudity'] }),
+		tile('clean', '3aac', 'Hides itself', { start: 'bafkreic', labels: ['!hide'] }),
+		install('bob', '3baa', tileAt('clean', '3aaa'))
+	]);
+});
+
+describe('a mini-app’s page', () => {
+	it('shows a clean one, with its link preview', async () => {
+		const data = await app('clean');
+		expect(data.pageTitle).toBe('clean game');
+		expect(data.pageDescription).toBe('clean game is a game');
+		expect(data.ogImage).toMatch(/^https:\/\/cdn\.bsky\.app\/img\/feed_thumbnail\/plain\/.+@jpeg$/);
+		expect(data.warning).toBeUndefined();
+		expect((data.tile as { installs: number }).installs).toBe(1);
+		expect(data.installed).toBe(false);
+	});
+
+	it.each(['hidden', 'takendown', 'gone', 'private'])(
+		'is not found for a %s author',
+		async (name) => {
+			expect(await status(app(name))).toBe(404);
+		}
+	);
+
+	it('is not found for a mini-app that hides itself, or does not exist', async () => {
+		expect(await status(app('clean', '3aac'))).toBe(404);
+		expect(await status(app('clean', '3zzz'))).toBe(404);
+		expect(await status(app('clean', 'not a key'))).toBe(404);
+	});
+
+	it('shows nothing while the author could not be checked', async () => {
+		expect(await status(app('unknown'))).toBe(503);
+	});
+
+	it.each([
+		['adult', '3aaa', 'Adult content'],
+		['clean', '3aab', 'Nudity']
+	])(
+		'covers a labelled one (%s/%s) and keeps it out of link previews',
+		async (name, rkey, warning) => {
+			const data = await app(name, rkey);
+			expect(data.warning).toBe(warning);
+			expect(data.pageTitle).toBe('Mini-app');
+			expect(data.pageDescription).toBeUndefined();
+			expect(data.ogImage).toBeUndefined();
+			expect(data.noindex).toBe(true);
+		}
+	);
+
+	it('shows a signed-in-only account to a signed-in reader, and their install', async () => {
+		state.viewer = did('bob');
+		expect((await app('private')).pageTitle).toBe('private game');
+		expect((await app('clean')).installed).toBe(true);
+	});
+});
+
+describe('an author’s page', () => {
+	it('lists a clean author’s mini-apps, without the ones that label themselves', async () => {
+		const data = await profile('clean');
+		const { tiles } = data.list as { tiles: { name: string }[] };
+		expect(tiles.map((t) => t.name)).toEqual(['clean game']);
+	});
+
+	it.each(['hidden', 'takendown', 'gone', 'private'])(
+		'is not found for a %s account',
+		async (name) => {
+			expect(await status(profile(name))).toBe(404);
+		}
+	);
+
+	it('shows nothing while the account could not be checked', async () => {
+		expect(await status(profile('unknown'))).toBe(503);
+	});
+
+	it('lists nothing of a labelled account, and says why', async () => {
+		const data = await profile('adult');
+		expect(data.warning).toBe('Adult content');
+		expect(data.list).toEqual({ tiles: [] });
+		expect(data.noindex).toBe(true);
+	});
+});

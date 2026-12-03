@@ -1,0 +1,182 @@
+<script lang="ts">
+	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
+	import { MediaQuery } from 'svelte/reactivity';
+	import { Button, Icon, Modal } from '@atmo-dev/kit';
+	import { TilePlayer, parseTilePointer } from '@atmo-dev/kit/tiles';
+	import { Download, Flag, Pencil, Share2, Trash2 } from '@sketchyicons/svelte';
+	import { deleteTile } from '#lib/apps.remote.js';
+	import AppIcon from '#lib/components/AppIcon.svelte';
+	import InstallButton from '#lib/components/InstallButton.svelte';
+	import ReportModal from '#lib/components/ReportModal.svelte';
+	import { SITE_URL, postIntent, profilePath, tilePath } from '#lib/site.js';
+	import { count, tileHost } from '#lib/ui.svelte.js';
+	import type { PageProps } from './$types';
+
+	let { data }: PageProps = $props();
+	let tile = $derived(data.tile);
+	let author = $derived(data.author);
+	let byline = $derived(author.handle ? `@${author.handle}` : author.did);
+	let authorHref = $derived(profilePath(author.handle ?? author.did));
+	let pointer = $derived(parseTilePointer(tile.uri));
+	let link = $derived(`${SITE_URL}${tilePath(tile.did, tile.rkey)}`);
+
+	// A labelled mini-app stays covered until the reader asks for it.
+	let shown = $derived.by(() => (void tile.uri, !data.warning));
+	// The count was taken with the reader's install as it was when the page loaded.
+	let installed = $derived.by(() => (void tile.uri, data.installed));
+	let installs = $derived(Math.max(0, tile.installs + Number(installed) - Number(data.installed)));
+
+	const phone = new MediaQuery('max-width: 39.999rem');
+	let report = $state(false);
+	let confirming = $state(false);
+	let deleting = $state(false);
+	let problem = $state('');
+	let copied = $state(false);
+
+	async function share() {
+		try {
+			if (navigator.share) await navigator.share({ title: tile.name, url: link });
+			else {
+				await navigator.clipboard.writeText(link);
+				copied = true;
+				setTimeout(() => (copied = false), 2000);
+			}
+		} catch {
+			// Dismissed.
+		}
+	}
+
+	async function remove() {
+		if (deleting) return;
+		deleting = true;
+		problem = '';
+		try {
+			await deleteTile({ rkey: tile.rkey });
+			await goto(authorHref, { refreshAll: true });
+		} catch (error) {
+			problem = (error as { body?: { message?: string } })?.body?.message ?? 'Could not delete it.';
+			deleting = false;
+		}
+	}
+</script>
+
+<div class="mx-auto flex w-full max-w-3xl flex-col gap-7 px-5 py-8">
+	{#if page.url.searchParams.has('published') && data.mine}
+		<div
+			class="flex flex-wrap items-center justify-between gap-3 rounded-ui border border-base-300 px-4 py-3 dark:border-base-800"
+		>
+			<span class="text-sm font-medium">Published.</span>
+			<Button size="sm" href={postIntent(link, tile.name)} target="_blank" rel="noopener">
+				Post it
+			</Button>
+		</div>
+	{/if}
+
+	{#if !shown}
+		<div class="flex flex-col items-start gap-4">
+			<h1 class="text-xl font-semibold">Mini-app by {byline}</h1>
+			<p class="text-base-600 dark:text-base-400">{data.warning}</p>
+			<Button variant="secondary" onclick={() => (shown = true)}>Show</Button>
+		</div>
+	{:else}
+		<header class="flex items-center gap-4">
+			<AppIcon name={tile.name} src={tile.icon} class="size-16 sm:size-20" />
+			<div class="flex min-w-0 flex-1 flex-col gap-0.5">
+				<h1 class="text-xl leading-tight font-semibold wrap-anywhere sm:text-2xl">{tile.name}</h1>
+				<a
+					href={authorHref}
+					class="truncate text-sm text-accent-700 hover:underline dark:text-accent-300"
+				>
+					{byline}
+				</a>
+				<span class="flex items-center gap-1 text-sm text-base-600 dark:text-base-400">
+					<Icon img={Download} size={14} />
+					{count(installs)}
+					{installs === 1 ? 'install' : 'installs'}
+				</span>
+			</div>
+		</header>
+
+		<div class="flex flex-wrap items-center gap-2">
+			<InstallButton uri={tile.uri} {installed} onchange={(on) => (installed = on)} />
+			<Button variant="ghost" onclick={share}>
+				<Icon img={Share2} size={18} />
+				{copied ? 'Link copied' : 'Share'}
+			</Button>
+			{#if data.mine}
+				<Button variant="ghost" href="{tilePath(tile.did, tile.rkey)}/edit">
+					<Icon img={Pencil} size={18} /> Edit
+				</Button>
+				<Button variant="ghost" onclick={() => (confirming = true)}>
+					<Icon img={Trash2} size={18} /> Delete
+				</Button>
+			{:else}
+				<Button variant="ghost" onclick={() => (report = true)}>
+					<Icon img={Flag} size={18} /> Report
+				</Button>
+			{/if}
+		</div>
+
+		{#if pointer}
+			<!-- Nothing of the mini-app is loaded until Play is pressed; its picture is the CDN's. -->
+			<TilePlayer
+				{pointer}
+				host={tileHost}
+				title={tile.name}
+				description={tile.description}
+				image={tile.screenshot ?? tile.icon}
+				author={{ did: author.did, handle: author.handle, href: authorHref }}
+				chrome={phone.current ? 62 : 0}
+			/>
+		{/if}
+
+		{#if tile.categories.length}
+			<ul class="flex flex-wrap gap-2" aria-label="Categories">
+				{#each tile.categories as name (name)}
+					<li>
+						<a
+							href="/search?category={encodeURIComponent(name)}"
+							class="inline-flex min-h-8 items-center rounded-full border border-base-300 px-3 text-sm capitalize hover:border-base-400 dark:border-base-800 dark:hover:border-base-700"
+						>
+							{name}
+						</a>
+					</li>
+				{/each}
+			</ul>
+		{/if}
+
+		<!-- One screenshot is the player's picture already. -->
+		{#if tile.screenshots.length > 1}
+			<ul class="flex gap-3 overflow-x-auto pb-2" aria-label="Screenshots">
+				{#each tile.screenshots as shot (shot.url)}
+					<li class="shrink-0">
+						<img
+							src={shot.url}
+							alt={shot.label ?? `Screenshot of ${tile.name}`}
+							loading="lazy"
+							decoding="async"
+							class="h-80 w-auto max-w-[80vw] rounded-ui border border-base-200 object-contain sm:h-96 dark:border-base-800"
+						/>
+					</li>
+				{/each}
+			</ul>
+		{/if}
+	{/if}
+</div>
+
+<ReportModal bind:open={report} subjectUrl={link} />
+
+<Modal
+	bind:open={confirming}
+	title="Delete {tile.name}?"
+	description="It is removed from your account. People who installed it can no longer open it."
+>
+	{#if problem}<p role="alert" class="mb-3 text-sm text-red-700 dark:text-red-400">
+			{problem}
+		</p>{/if}
+	<div class="flex justify-end gap-2">
+		<Button variant="ghost" onclick={() => (confirming = false)}>Cancel</Button>
+		<Button loading={deleting} onclick={remove}>Delete</Button>
+	</div>
+</Modal>

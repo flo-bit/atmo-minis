@@ -1,0 +1,9 @@
+User-agent: *
+Allow: /
+Disallow: /library
+Disallow: /new
+Disallow: /search
+Disallow: /api/
+Disallow: /oauth/
+Disallow: /xrpc/
+Disallow: /*/edit
