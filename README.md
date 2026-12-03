@@ -49,6 +49,8 @@ pnpm test:built                               # builds, then runs the built Work
 node scripts/screenshots.mjs <dir>            # every page, phone and desktop, light and dark
 node scripts/try-publish.mjs <folder> <dir>   # install, library, publish, edit, delete (MOCK_ACCOUNT=1)
 node scripts/try-play.mjs                     # what loads before and after Play
+node scripts/try-post.mjs <dir>               # sign-in's permissions, posting, signing in again (MOCK_ACCOUNT=1)
+pnpm og:generate                              # static/og.png, the preview of pages without a picture
 pnpm dlx tsx scripts/d1-cost.ts               # D1 rows read by each page, on a copy of the index
 pnpm dlx tsx scripts/d1-cost.ts --inflate 1624 [--distinct] [--label spam] [--cap]
                                               # one account floods the index first (see the script)
@@ -449,7 +451,7 @@ pnpm build && pnpm exec wrangler deploy
   signing in again from a session without publishing, are tried only with the pretend account.
 - No moderator account yet (`MODERATOR_DIDS`): a takedown needs a deploy until there is one.
 - The legal texts are drafts (`legalReviewNeeded` in `src/lib/legal.ts`).
-- No `og.png` for pages without a picture of their own, and no sitemap.
+- No sitemap.
 - The reader's own label settings are not read (see "Moderation").
 - Labels are Bluesky's moderation service's and the records' own. Contrail can subscribe to
   labelers (`labels.sources`) if other labelers are wanted.

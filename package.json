@@ -20,7 +20,8 @@
 		"test:unit": "vitest",
 		"gen": "wrangler types",
 		"backfill": "contrail backfill --config src/lib/contrail.config.ts --alluvium",
-		"test:browser": "vitest --run --config vitest.browser.config.ts"
+		"test:browser": "vitest --run --config vitest.browser.config.ts",
+		"og:generate": "node scripts/generate-og.mjs"
 	},
 	"packageManager": "pnpm@12.18.0",
 	"devDependencies": {

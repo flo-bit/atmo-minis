@@ -1,5 +1,7 @@
 export const SITE_URL = 'https://apps.atmo.tools';
 export const SITE_NAME = 'atmo apps';
+/** The preview image of every page without a picture of its own (`pnpm og:generate`). */
+export const SITE_OG_IMAGE = { url: `${SITE_URL}/og.png`, width: 1200, height: 630 } as const;
 /** The dev server's port; sign-in returns to it, so Vite must not pick another. */
 export const DEV_PORT = 5610;
 

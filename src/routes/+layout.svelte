@@ -19,7 +19,7 @@
 	import { signIn } from '#lib/auth.js';
 	import { legalFooterLinks } from '#lib/legal.js';
 	import { loginPermissions } from '#lib/permissions.js';
-	import { SITE_NAME, profilePath } from '#lib/site.js';
+	import { SITE_NAME, SITE_OG_IMAGE, profilePath } from '#lib/site.js';
 	import { tileHost, ui } from '#lib/ui.svelte.js';
 	import type { LayoutProps } from './$types';
 
@@ -65,10 +65,13 @@
 	{#if ogImage}
 		<meta property="og:image" content={ogImage} />
 		<meta property="og:image:alt" content={page.data.ogImageAlt ?? title ?? SITE_NAME} />
-		<meta name="twitter:card" content="summary_large_image" />
 	{:else}
-		<meta name="twitter:card" content="summary" />
+		<meta property="og:image" content={SITE_OG_IMAGE.url} />
+		<meta property="og:image:width" content={String(SITE_OG_IMAGE.width)} />
+		<meta property="og:image:height" content={String(SITE_OG_IMAGE.height)} />
+		<meta property="og:image:alt" content="{SITE_NAME}: Mini-apps for the Atmosphere." />
 	{/if}
+	<meta name="twitter:card" content="summary_large_image" />
 </svelte:head>
 
 <PageTitle {title} siteName={SITE_NAME} />
