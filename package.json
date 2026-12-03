@@ -58,7 +58,7 @@
 		"@atcute/client": "^5.1.2",
 		"@atcute/lexicons": "^2.1.1",
 		"@atmo-dev/contrail": "0.37.0",
-		"@atmo-dev/kit": "0.25.0",
+		"@atmo-dev/kit": "^0.28.0",
 		"@dasl/tile-loader": "5.1.0",
 		"@sketchyicons/svelte": "^0.5.0",
 		"@svelte-atproto/oauth": "^0.6.0",

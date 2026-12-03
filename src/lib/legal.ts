@@ -37,7 +37,7 @@ export const legalDocuments: Record<'terms' | 'privacy' | 'imprint', LegalDocume
 				title: 'Mini-apps are other people’s software',
 				paragraphs: [
 					'A mini-app is code written by its author, not by us. We do not review mini-apps before they are listed. A mini-app runs only after you press Play, in an isolated frame that cannot read this site, your account or your session.',
-					'Do not type passwords or other secrets into a mini-app. In Firefox and Safari a mini-app can contact servers its author chose; you are told before the first one runs there.'
+					'Do not type passwords or other secrets into a mini-app. In Firefox and Safari a mini-app can still contact servers its author chose, for example over WebRTC.'
 				]
 			},
 			{
@@ -117,7 +117,7 @@ export const legalDocuments: Record<'terms' | 'privacy' | 'imprint', LegalDocume
 				id: 'device-storage',
 				title: 'Cookies and browser storage',
 				paragraphs: [
-					'We use strictly necessary cookies to keep you signed in. The sign-in dialog stores recent handles in your browser so you can sign back in quickly. Your browser also remembers that you have read the note about browsers that do not fully isolate mini-apps. There are no analytics or advertising cookies.'
+					'We use strictly necessary cookies to keep you signed in. The sign-in dialog stores recent handles in your browser so you can sign back in quickly. There are no analytics or advertising cookies.'
 				]
 			},
 			{
