@@ -1,5 +1,5 @@
 import { index } from '#lib/server/contrail/runtime.js';
-import { cachedRead } from '#lib/server/edge-cache.js';
+import { cachedRead, listTtl } from '#lib/server/edge-cache.js';
 import { viewerDid } from '#lib/server/repo.js';
 import { listTiles } from '#lib/server/tiles.js';
 import type { PageServerLoad } from './$types';
@@ -16,10 +16,10 @@ export const load: PageServerLoad = async ({ fetch }) => {
 		]);
 		return { popular, fresh };
 	};
-	// The same for every signed-out reader, so kept for a minute; never when something is
-	// missing from it, and never what a signed-in reader may see.
+	// The same for every signed-out reader, so kept for a minute (ten seconds when an author could
+	// not be checked), and never what a signed-in reader may see.
 	const lists = signedIn
 		? await read()
-		: await cachedRead('home', 60, read, (l) => !l.popular.incomplete && !l.fresh.incomplete);
+		: await cachedRead('home', (l) => listTtl(60)([l.popular, l.fresh]), read);
 	return { pageDescription: 'Mini-apps for your Atmosphere account.', ...lists };
 };

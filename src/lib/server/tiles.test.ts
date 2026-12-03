@@ -198,6 +198,41 @@ describe('moderation on lists', () => {
 		expect(tiles).toEqual([]);
 	});
 
+	it('reads one page only when nobody on it could be checked', async () => {
+		const many = Array.from({ length: 40 }, (_, i) =>
+			tile(`a${i}`, `3a${String(i).padStart(2, '0')}`, `T${i}`, { start: `bafkrei${i}` })
+		);
+		const index = await setup(many);
+		let queries = 0;
+		const counted = {
+			...index,
+			contrail: {
+				query: (...args: Parameters<typeof index.contrail.query>) => {
+					queries++;
+					return index.contrail.query(...args);
+				}
+			}
+		};
+		const failing = async (dids: readonly string[]) =>
+			new Map(dids.map((d) => [d, { did: d, state: 'unknown' as const }]));
+		const down = await listTiles(counted, { sort: 'new', limit: 20 }, { authors: failing });
+		expect(down).toMatchObject({ tiles: [], incomplete: true });
+		expect(queries).toBe(1);
+		// Some checked, some not: the page is filled from the next rows, as before.
+		queries = 0;
+		const some = await listTiles(
+			counted,
+			{ sort: 'new', limit: 20 },
+			{
+				authors: authorsOf(
+					Object.fromEntries(many.slice(0, 30).map((_, i) => [`a${i}`, 'unknown']))
+				)
+			}
+		);
+		expect(some.tiles.length).toBeGreaterThan(0);
+		expect(queries).toBeGreaterThan(1);
+	});
+
 	it('leaves out what the index itself hides (a moderator’s action, a deactivated account)', async () => {
 		const index = await setup(events);
 		await index.db

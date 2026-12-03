@@ -114,15 +114,17 @@ describe('/xrpc', () => {
 		expect(second.headers.get('access-control-allow-origin')).toBe('*');
 	});
 
-	it('gives an answer that is missing something, and keeps it nowhere', async () => {
+	it('gives an answer that is missing something to no client to keep, and keeps it ten seconds', async () => {
 		const store = fakeCache();
 		state.result = { body: { apps: [] }, incomplete: true };
 		const res = await get('tools.atmo.apps.listPopular');
 		expect(res.status).toBe(200);
 		expect(res.headers.get('cache-control')).toBe('no-store');
-		expect(store.size).toBe(0);
-		await get('tools.atmo.apps.listPopular');
-		expect(state.calls).toBe(2);
+		expect([...store.values()][0].headers.get('cache-control')).toBe('public, max-age=10');
+		const again = await get('tools.atmo.apps.listPopular');
+		expect(state.calls).toBe(1);
+		expect(again.headers.get('cache-control')).toBe('no-store');
+		expect(again.headers.has('x-atmo-apps-brief')).toBe(false);
 	});
 
 	it('404 for a mini-app that is not there or not shown, briefly cacheable', async () => {
@@ -137,16 +139,24 @@ describe('/xrpc', () => {
 		expect(store.size).toBe(0);
 	});
 
-	it('503 and no caching when the author could not be checked, or anything else fails', async () => {
+	it('503 kept ten seconds at the edge when the author could not be checked; 500 kept nowhere', async () => {
+		const store = fakeCache();
 		state.fail = new Unavailable('later');
 		const unavailable = await get('tools.atmo.apps.listPopular');
 		expect(unavailable.status).toBe(503);
 		expect(unavailable.headers.get('cache-control')).toBe('no-store');
+		expect([...store.values()][0].headers.get('cache-control')).toBe('public, max-age=10');
+		const again = await get('tools.atmo.apps.listPopular');
+		expect(again.status).toBe(503);
+		expect(again.headers.get('cache-control')).toBe('no-store');
+		expect(state.calls).toBe(1);
+		store.clear();
 		state.fail = new Error('database password is hunter2');
 		const broken = await get('tools.atmo.apps.listPopular');
 		expect(broken.status).toBe(500);
 		expect(broken.headers.get('cache-control')).toBe('no-store');
 		expect(await broken.text()).not.toContain('hunter2');
+		expect(store.size).toBe(0);
 	});
 
 	it('limits each client address, before the cache, an IPv6 /64 as one', async () => {

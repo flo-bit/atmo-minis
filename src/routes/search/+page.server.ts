@@ -1,7 +1,7 @@
 import { error } from '@sveltejs/kit';
 import { categories as loadCategories, usedCategory } from '#lib/server/categories.js';
 import { index } from '#lib/server/contrail/runtime.js';
-import { cachedRead } from '#lib/server/edge-cache.js';
+import { cachedRead, listTtl } from '#lib/server/edge-cache.js';
 import { pageLimited } from '#lib/server/rate-limit.js';
 import { viewerDid } from '#lib/server/repo.js';
 import { listTiles } from '#lib/server/tiles.js';
@@ -33,10 +33,9 @@ export const load: PageServerLoad = async ({ url, fetch, getClientAddress }) => 
 			},
 			{ fetch }
 		);
-	// The same for every signed-out reader, so kept for a minute, as Home is; never when
-	// something is missing from it, and never what a signed-in reader may see.
+	// The same for every signed-out reader, so kept as Home is.
 	const list = signedIn
 		? await read()
-		: await cachedRead(`search:${q.toLowerCase()}\n${category}`, 60, read, (l) => !l.incomplete);
+		: await cachedRead(`search:${q.toLowerCase()}\n${category}`, listTtl(60), read);
 	return { pageTitle, noindex: true, q, category, categories, list };
 };

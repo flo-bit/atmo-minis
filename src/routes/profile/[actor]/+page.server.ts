@@ -3,7 +3,7 @@ import { verdict } from '#lib/moderation.js';
 import { actorDid } from '#lib/server/actors.js';
 import { loadAuthor } from '#lib/server/authors.js';
 import { index } from '#lib/server/contrail/runtime.js';
-import { cachedRead } from '#lib/server/edge-cache.js';
+import { cachedRead, listTtl } from '#lib/server/edge-cache.js';
 import { pageLimited } from '#lib/server/rate-limit.js';
 import { viewerDid } from '#lib/server/repo.js';
 import { authorView, listTiles } from '#lib/server/tiles.js';
@@ -28,7 +28,7 @@ export const load: PageServerLoad = async ({ params, fetch, getClientAddress }) 
 			? { tiles: [] }
 			: viewer
 				? await read()
-				: await cachedRead(`author:${did}`, 60, read, (l) => !l.incomplete);
+				: await cachedRead(`author:${did}`, listTtl(60), read);
 	const profile = authorView(author);
 	return {
 		pageTitle: profile.displayName || (profile.handle ? `@${profile.handle}` : 'Account'),

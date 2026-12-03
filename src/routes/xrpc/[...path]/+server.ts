@@ -11,6 +11,7 @@ import {
 } from '#lib/server/api.js';
 import { index } from '#lib/server/contrail/runtime.js';
 import { limitKey } from '#lib/server/limit-key.js';
+import { INCOMPLETE_TTL } from '#lib/server/edge-cache.js';
 import { overLimit } from '#lib/server/rate-limit.js';
 import type { RequestHandler } from './$types';
 
@@ -36,6 +37,8 @@ const TTL: Record<ApiMethod, number> = {
 	'tools.atmo.apps.search': 120
 };
 const BROWSER_TTL = 30;
+/** Marks an answer kept briefly at the edge because something could not be checked. */
+const BRIEF = 'x-atmo-apps-brief';
 
 const isMethod = (path: string): path is ApiMethod =>
 	(API_METHODS as readonly string[]).includes(path);
@@ -104,33 +107,42 @@ export const GET: RequestHandler = async ({ params, url, getClientAddress }) => 
 	const hit = await cache?.match(key).catch(() => undefined);
 	if (hit) {
 		// Cloudflare rewrites a stored entry's Cache-Control (the zone's browser TTL): the answer
-		// carries the headers it was given, not the stored ones.
+		// carries the headers it was given, not the stored ones. One kept because Bluesky's API
+		// was down is kept by nobody else.
 		const headers = new Headers(hit.headers);
-		headers.set('cache-control', cacheControl);
+		const brief = headers.has(BRIEF);
+		headers.delete(BRIEF);
+		headers.set('cache-control', brief ? 'no-store' : cacheControl);
 		return new Response(hit.body, { status: hit.status, headers });
 	}
+	/** Keeps an answer at the edge alone: the full lifetime, or a few seconds when it is brief. */
+	const keep = async (body: unknown, status: number, brief: boolean) => {
+		if (!cache) return;
+		const stored = json(body, status, `public, max-age=${brief ? INCOMPLETE_TTL : ttl}`);
+		if (brief) stored.headers.set(BRIEF, '1');
+		await cache.put(key, stored).catch(() => {});
+	};
 
 	try {
 		const result = await run(method, parsed, await index());
 		// An answer that is missing something (an author could not be checked) is given, but kept
-		// by nobody: the next request asks again.
-		if (result.incomplete) return json(result.body, 200, 'no-store');
-		const response = json(result.body, 200, cacheControl);
-		if (cache) {
-			const headers = new Headers(response.headers);
-			headers.set('cache-control', `public, max-age=${ttl}`);
-			await cache
-				.put(key, new Response(JSON.stringify(result.body), { status: 200, headers }))
-				.catch(() => {});
+		// by no client, and at the edge for a few seconds only, to spare the database meanwhile.
+		if (result.incomplete) {
+			await keep(result.body, 200, true);
+			return json(result.body, 200, 'no-store');
 		}
-		return response;
+		await keep(result.body, 200, false);
+		return json(result.body, 200, cacheControl);
 	} catch (cause) {
 		if (cause instanceof InvalidRequest)
 			return json({ error: 'InvalidRequest', message: cause.message }, 400, 'public, max-age=60');
 		if (cause instanceof NotFound)
 			return json({ error: 'NotFound', message: cause.message }, 404, 'public, max-age=30');
-		if (cause instanceof Unavailable)
-			return json({ error: 'Unavailable', message: cause.message }, 503, 'no-store');
+		if (cause instanceof Unavailable) {
+			const body = { error: 'Unavailable', message: cause.message };
+			await keep(body, 503, true);
+			return json(body, 503, 'no-store');
+		}
 		console.error('[api] Failed', method, cause);
 		return json({ error: 'InternalServerError', message: 'Try again later' }, 500, 'no-store');
 	}

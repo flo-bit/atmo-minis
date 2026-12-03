@@ -140,6 +140,10 @@ export async function listTiles(
 			fetch: deps.fetch
 		});
 		cursor = page.cursor;
+		// Nobody on this page could be checked (Bluesky's API is down): the next page would be the
+		// same, at the price of another query.
+		const nobody =
+			rows.length > 0 && rows.every(({ row }) => known.get(row.did)?.state === 'unknown');
 		for (const [index, { row, parsed }] of rows.entries()) {
 			const author = known.get(row.did);
 			const card = tileCard(parsed);
@@ -155,7 +159,7 @@ export async function listTiles(
 				break;
 			}
 		}
-		if (!cursor) break;
+		if (!cursor || nobody) break;
 	}
 	return { tiles, ...(cursor ? { cursor } : {}), ...(incomplete ? { incomplete } : {}) };
 }
