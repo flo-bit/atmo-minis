@@ -1,0 +1,43 @@
+{
+	"$schema": "./node_modules/wrangler/config-schema.json",
+	"name": "atmo-apps",
+	"compatibility_date": "2026-11-14",
+	"compatibility_flags": ["nodejs_compat"],
+	"main": ".svelte-kit/cloudflare/_worker.js",
+	"assets": {
+		"binding": "ASSETS",
+		"directory": ".svelte-kit/cloudflare"
+	},
+	"workers_dev": false,
+	"preview_urls": false,
+	"routes": [{ "pattern": "apps.atmo.tools", "custom_domain": true }],
+	"observability": {
+		"enabled": true,
+		"traces": { "enabled": true, "head_sampling_rate": 1 }
+	},
+	// Nothing below exists on Cloudflare yet: the ids are placeholders, replaced when the
+	// resources are created (README, "Deploying"). Local development needs none of them.
+	"d1_databases": [
+		{
+			// The index of mini-apps and installs. Rebuilt from the network at any time.
+			"binding": "DB",
+			"database_name": "atmo-apps-index",
+			"database_id": "00000000-0000-0000-0000-000000000001"
+		},
+		{
+			// Sign-in sessions, and nothing else (see @svelte-atproto/oauth, "Sessions in D1").
+			"binding": "OAUTH_DB",
+			"database_name": "atmo-apps-oauth",
+			"database_id": "00000000-0000-0000-0000-000000000002",
+			"migrations_dir": "migrations/oauth"
+		}
+	],
+	"kv_namespaces": [{ "binding": "OAUTH_STATES", "id": "00000000000000000000000000000003" }],
+	"vars": { "ORIGIN": "https://apps.atmo.tools" },
+	// The public API (/xrpc): requests per client address a minute, counted per Cloudflare
+	// location. Namespaces share counters across Workers of the account: 1004 is this app's.
+	"ratelimits": [
+		{ "name": "API_LIMIT", "namespace_id": "1004", "simple": { "limit": 60, "period": 60 } }
+	],
+	"triggers": { "crons": ["*/1 * * * *"] }
+}

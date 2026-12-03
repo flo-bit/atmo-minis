@@ -1,0 +1,36 @@
+{
+  "name": "Pencil Marks",
+  "description": "Fill in the sudoku grid so every row, column and box holds 1 to 9 once.",
+  "categories": [
+    "game"
+  ],
+  "background_color": "#e6e2da",
+  "theme_color": "#f1eee8",
+  "icons": [
+    {
+      "src": "/icons/512.png",
+      "sizes": "512x512",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/192.png",
+      "sizes": "192x192",
+      "purpose": "any"
+    }
+  ],
+  "screenshots": [
+    {
+      "src": "/icons/tile.jpg",
+      "sizes": "800x1200",
+      "label": "Pencil Marks, being played"
+    }
+  ],
+  "sizing": {
+    "width": 400,
+    "height": 600,
+    "minWidth": 280,
+    "minHeight": 420,
+    "maxHeight": 1440
+  },
+  "resources": {}
+}

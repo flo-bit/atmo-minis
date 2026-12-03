@@ -1,0 +1,55 @@
+import { Contrail, getServingSourcePosition, MAX_NOTIFY_URIS } from '@atmo-dev/contrail';
+import { error } from '@sveltejs/kit';
+import { env } from 'cloudflare:workers';
+import config from '../../contrail.config.js';
+
+const contrail = new Contrail(config);
+const initialized = new WeakMap<D1Database, Promise<void>>();
+
+export async function initIndex(db: D1Database) {
+	let ready = initialized.get(db);
+	if (!ready) {
+		ready = contrail.init(db).catch((cause) => {
+			initialized.delete(db);
+			throw cause;
+		});
+		initialized.set(db, ready);
+	}
+	await ready;
+	return contrail;
+}
+
+export async function index() {
+	const db = env.DB;
+	if (!db) error(503, 'The index is unavailable');
+	return { db, contrail: await initIndex(db) };
+}
+
+/** Writes to an account are authoritative. If telling the index fails, ingestion catches up. */
+export async function notify(uris: string | string[]) {
+	try {
+		const { contrail, db } = await index();
+		const list = Array.isArray(uris) ? uris : [uris];
+		for (let i = 0; i < list.length; i += MAX_NOTIFY_URIS) {
+			const result = await contrail.notify(list.slice(i, i + MAX_NOTIFY_URIS), db);
+			if (result.errors?.length) console.warn('[index] Some record updates were deferred');
+		}
+	} catch (cause) {
+		console.error('[index] Immediate update failed', cause);
+	}
+}
+
+/**
+ * One scheduled cycle. The two collections carry a few commits an hour, so a cycle is nearly
+ * always empty; the budget is atmo.blog's, which drains a burst of thousands in a few minutes
+ * (at Contrail's default of 250 a cycle, one such burst left that index hours behind).
+ */
+export const INGEST_BUDGET = { maxDrainMs: 20_000, maxCandidates: 3_000 } as const;
+
+export async function ingest(db: D1Database) {
+	const index = await initIndex(db);
+	// An empty database must get its starting position from an Alluvium bootstrap: starting at
+	// the live head silently skips every record published before.
+	if (!(await getServingSourcePosition(db))) throw new Error('Backfill the index first');
+	await index.ingest(INGEST_BUDGET, db);
+}

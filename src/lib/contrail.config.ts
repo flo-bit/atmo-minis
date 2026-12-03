@@ -1,0 +1,86 @@
+import { recordsTableName, visibleRecordSql, type ContrailConfig } from '@atmo-dev/contrail';
+
+// The index of every mini-app (DASL web tile) and of who installed which. Loaded by the
+// Contrail CLI as well as the app, so it imports nothing from the app.
+
+const TILE_URI = /^at:\/\/did:(?:plc:[a-z2-7]{24}|web:[a-z0-9.-]{1,253})\/ing\.dasl\.masl\/[A-Za-z0-9._:~-]{1,512}$/;
+
+/** The operator's own list: accounts whose mini-apps are never stored or shown. */
+export const EXCLUDED_DIDS: string[] = [];
+/** Single mini-apps (at-URIs) that are never shown, whoever published them. */
+export const HIDDEN_TILES: string[] = [];
+
+type Json = Record<string, unknown>;
+const object = (value: unknown): Json | undefined =>
+	value && typeof value === 'object' && !Array.isArray(value) ? (value as Json) : undefined;
+
+/** The CID of a mini-app's start page (`/` in its resources), if it has one. */
+export function startPage(record: unknown): string | undefined {
+	const src = object(object(object(object(record)?.tile)?.resources)?.['/'])?.src;
+	const link = object(object(src)?.ref)?.$link;
+	return typeof link === 'string' && link ? link : undefined;
+}
+
+/** Only mini-apps that can run: a name, and a start page. The rest cost no row. */
+export function runnable(record: Json): boolean {
+	const name = object(record.tile)?.name;
+	return typeof name === 'string' && !!name.trim() && !!startPage(record);
+}
+
+/** Only installs that point at a mini-app by DID: a handle can change hands. */
+export function pointsAtTile(record: Json): boolean {
+	const uri = object(record.subject)?.uri;
+	return typeof uri === 'string' && TILE_URI.test(uri);
+}
+
+const START = `'$.tile.resources."/".src.ref."$link"'`;
+const marks = (count: number) => Array.from({ length: count }, () => '?').join(', ');
+
+/**
+ * What every list leaves out, as conditions on `r`: the operator's lists, and all but the
+ * newest of the records one account published for the same mini-app (same start page under
+ * the same name). Newest is by record key, which the account's server set, as atmo.social's
+ * profile grid has it; a date in the record is only a claim.
+ */
+export function listed(): { conditions: string[]; params: string[] } {
+	const table = recordsTableName('tile');
+	const conditions = [
+		`NOT EXISTS (SELECT 1 FROM ${table} n
+			WHERE n.did = r.did AND n.rkey > r.rkey
+			AND json_extract(n.record, '$.tile.name') = json_extract(r.record, '$.tile.name')
+			AND json_extract(n.record, ${START}) = json_extract(r.record, ${START})
+			AND ${visibleRecordSql('n')})`
+	];
+	if (EXCLUDED_DIDS.length) conditions.push(`r.did NOT IN (${marks(EXCLUDED_DIDS.length)})`);
+	if (HIDDEN_TILES.length) conditions.push(`r.uri NOT IN (${marks(HIDDEN_TILES.length)})`);
+	return { conditions, params: [...EXCLUDED_DIDS, ...HIDDEN_TILES] };
+}
+
+export const config: ContrailConfig = {
+	namespace: 'tools.atmo.apps.index',
+	jetstreams: ['https://jetstream.us-east.bsky.network'],
+	orderedSource: { source: 'jetstream', epoch: 'atmo-apps-2026-12' },
+	excludeRepos: { dids: EXCLUDED_DIDS },
+	// Handles, avatars and labels come from Bluesky's API when a page is shown. Without this,
+	// every profile change on the network would pass through each ingest cycle.
+	profiles: [],
+	collections: {
+		tile: {
+			collection: 'ing.dasl.masl',
+			recordFilter: runnable,
+			recordFilterTombstones: false,
+			searchable: ['tile.name', 'tile.description'],
+			// One for each account, however many install records it wrote (one a device).
+			relations: { installs: { collection: 'install', field: 'subject.uri', countDistinct: 'did' } }
+		},
+		install: {
+			collection: 'ing.dasl.install',
+			recordFilter: pointsAtTile,
+			recordFilterTombstones: false,
+			queryable: { 'subject.uri': {} },
+			references: { tile: { collection: 'tile', field: 'subject.uri' } }
+		}
+	}
+};
+
+export default config;

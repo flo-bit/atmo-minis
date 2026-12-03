@@ -1,0 +1,110 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { did } from '../../test/index.js';
+import { forgetAuthors, loadAuthors } from './authors.js';
+
+const profile = (name: string, extra: Record<string, unknown> = {}) => ({
+	did: did(name),
+	handle: `${name}.test`,
+	labels: [],
+	...extra
+});
+
+const answering = (profiles: unknown[] | Response) =>
+	vi.fn<typeof fetch>(async () =>
+		profiles instanceof Response ? profiles : Response.json({ profiles })
+	);
+
+beforeEach(() => forgetAuthors());
+
+describe('who published a mini-app', () => {
+	it('reads handle, name, avatar and active labels', async () => {
+		const fetcher = answering([
+			profile('alice', {
+				displayName: 'Alice',
+				avatar: 'https://cdn.bsky.app/img/avatar/plain/x/y',
+				labels: [
+					{ val: 'porn' },
+					{ val: 'spam', neg: true },
+					{ val: 'spam' },
+					{ val: '!hide', exp: '2020-01-01T00:00:00Z' }
+				]
+			})
+		]);
+		const author = (await loadAuthors([did('alice')], { fetch: fetcher })).get(did('alice'));
+		expect(author).toEqual({
+			did: did('alice'),
+			state: 'known',
+			handle: 'alice.test',
+			displayName: 'Alice',
+			avatar: 'https://cdn.bsky.app/img/avatar/plain/x/y',
+			labels: ['porn']
+		});
+	});
+
+	it('an account the API leaves out is gone, not clean', async () => {
+		const fetcher = answering([profile('alice')]);
+		const authors = await loadAuthors([did('alice'), did('takendown')], { fetch: fetcher });
+		expect(authors.get(did('takendown'))).toEqual({ did: did('takendown'), state: 'gone' });
+	});
+
+	it.each([
+		['a server error', () => new Response('no', { status: 500 })],
+		['a rate limit', () => new Response('slow down', { status: 429 })],
+		['an answer that is not a list', () => Response.json({ profiles: null })],
+		['an answer that is not JSON', () => new Response('<html>')]
+	])('%s leaves every account unknown', async (_, response) => {
+		const authors = await loadAuthors([did('alice')], { fetch: answering(response()) });
+		expect(authors.get(did('alice'))).toEqual({ did: did('alice'), state: 'unknown' });
+	});
+
+	it('a request that throws leaves every account unknown', async () => {
+		const fetcher = vi.fn<typeof fetch>(async () => {
+			throw new Error('offline');
+		});
+		const authors = await loadAuthors([did('alice')], { fetch: fetcher });
+		expect(authors.get(did('alice'))?.state).toBe('unknown');
+	});
+
+	it('a profile whose labels are not a list is not taken for unlabelled', async () => {
+		const fetcher = answering([profile('alice', { labels: 'none' })]);
+		const authors = await loadAuthors([did('alice')], { fetch: fetcher });
+		expect(authors.get(did('alice'))?.state).toBe('gone');
+	});
+
+	it('does not keep a failure: the next request asks again', async () => {
+		const failing = answering(new Response('no', { status: 500 }));
+		await loadAuthors([did('alice')], { fetch: failing });
+		const working = answering([profile('alice')]);
+		const authors = await loadAuthors([did('alice')], { fetch: working });
+		expect(authors.get(did('alice'))?.state).toBe('known');
+		// And an answer is kept.
+		await loadAuthors([did('alice')], { fetch: working });
+		expect(working).toHaveBeenCalledTimes(1);
+	});
+
+	it('asks for 25 at a time, and leaves what is over the budget unknown', async () => {
+		const dids = Array.from({ length: 60 }, (_, i) => did(`n${String.fromCharCode(97 + (i % 26))}${String.fromCharCode(97 + Math.floor(i / 26))}`));
+		const fetcher = vi.fn<typeof fetch>(async (input) => {
+			const asked = new URL(String(input)).searchParams.getAll('actors');
+			return Response.json({ profiles: asked.map((d) => ({ did: d, handle: 'x.test' })) });
+		});
+		const authors = await loadAuthors(dids, { fetch: fetcher, maxRequests: 2 });
+		expect(fetcher).toHaveBeenCalledTimes(2);
+		const states = [...authors.values()].map((a) => a.state);
+		expect(states.filter((s) => s === 'known')).toHaveLength(50);
+		expect(states.filter((s) => s === 'unknown')).toHaveLength(10);
+	});
+
+	it('an account without a working handle is named by its DID', async () => {
+		const fetcher = answering([profile('alice', { handle: 'handle.invalid' })]);
+		const author = (await loadAuthors([did('alice')], { fetch: fetcher })).get(did('alice'));
+		expect(author).toEqual({ did: did('alice'), state: 'known', labels: [] });
+	});
+
+	it('never asks about something that is not a DID', async () => {
+		const fetcher = answering([]);
+		const authors = await loadAuthors(['alice.test'], { fetch: fetcher });
+		expect(fetcher).not.toHaveBeenCalled();
+		expect(authors.get('alice.test')?.state).toBe('gone');
+	});
+});
