@@ -1,5 +1,6 @@
 import { error } from '@sveltejs/kit';
 import { categories as loadCategories, usedCategory } from '#lib/server/categories.js';
+import { readerChoices } from '#lib/server/choices.js';
 import { index } from '#lib/server/contrail/runtime.js';
 import { cachedRead, listTtl } from '#lib/server/edge-cache.js';
 import { pageLimited } from '#lib/server/rate-limit.js';
@@ -20,7 +21,9 @@ export const load: PageServerLoad = async ({ url, fetch, getClientAddress }) => 
 	const pageTitle = q ? `“${q}”` : 'Search';
 	if (category && !(await usedCategory(at, category)))
 		return { pageTitle, noindex: true, q, category, categories, list: { tiles: [] } };
-	const signedIn = !!viewerDid();
+	const viewer = viewerDid();
+	const signedIn = !!viewer;
+	const choices = await readerChoices(viewer);
 	const read = () =>
 		listTiles(
 			at,
@@ -29,7 +32,8 @@ export const load: PageServerLoad = async ({ url, fetch, getClientAddress }) => 
 				limit: 24,
 				search: q || undefined,
 				category: category || undefined,
-				signedIn
+				signedIn,
+				choices
 			},
 			{ fetch }
 		);

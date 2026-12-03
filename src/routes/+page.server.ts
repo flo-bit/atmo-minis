@@ -1,3 +1,4 @@
+import { readerChoices } from '#lib/server/choices.js';
 import { index } from '#lib/server/contrail/runtime.js';
 import { cachedRead, listTtl } from '#lib/server/edge-cache.js';
 import { viewerDid } from '#lib/server/repo.js';
@@ -7,12 +8,14 @@ import type { PageServerLoad } from './$types';
 const PAGE = 12;
 
 export const load: PageServerLoad = async ({ fetch }) => {
-	const signedIn = !!viewerDid();
+	const viewer = viewerDid();
+	const signedIn = !!viewer;
+	const choices = await readerChoices(viewer);
 	const read = async () => {
 		const at = await index();
 		const [popular, fresh] = await Promise.all([
-			listTiles(at, { sort: 'popular', limit: PAGE, signedIn }, { fetch }),
-			listTiles(at, { sort: 'new', limit: PAGE, signedIn }, { fetch })
+			listTiles(at, { sort: 'popular', limit: PAGE, signedIn, choices }, { fetch }),
+			listTiles(at, { sort: 'new', limit: PAGE, signedIn, choices }, { fetch })
 		]);
 		return { popular, fresh };
 	};

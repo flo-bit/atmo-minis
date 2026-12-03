@@ -15,7 +15,9 @@ import { NotAvailable, setInstall } from './server/installs.js';
 import { MOCK_DID } from './server/mock.js';
 import { moreTiles as more } from './server/more.js';
 import { viewer, viewerDid } from './server/repo.js';
-import { getTile } from './server/tiles.js';
+import { readerChoices } from './server/choices.js';
+import { pageLimited } from './server/rate-limit.js';
+import { getTile, uncovered, type Shown } from './server/tiles.js';
 import { CID, RKEY, TILE, tileUri } from './site.js';
 
 const tile = v.pipe(
@@ -34,9 +36,15 @@ export const setInstalled = command(v.object({ uri: tile, on: v.boolean() }), as
 		return await setInstall(repo, input.uri, input.on, async (did, rkey) => {
 			// The record as its author has it now, so that what is recorded is its current version.
 			if (did !== MOCK_DID) await notify(`at://${did}/${TILE}/${rkey}`);
-			const found = await getTile(await index(), did, rkey, { signedIn: true });
-			const action = found?.verdict.action;
-			return found && action !== 'hide' && action !== 'cover' ? { cid: found.tile.cid } : null;
+			const found = await getTile(await index(), did, rkey, {
+				signedIn: true,
+				choices: await readerChoices(repo.did)
+			});
+			// Only what this reader may see: covered is fine, adult content they switched off is not.
+			const decision = found?.verdict;
+			const shown =
+				decision?.action === 'allow' || (decision?.action === 'warn' && decision.override);
+			return found && shown ? { cid: found.tile.cid } : null;
 		});
 	} catch (cause) {
 		if (cause instanceof NotAvailable) error(404, 'This mini-app is not available.');
@@ -53,12 +61,32 @@ export const moreTiles = query(
 		search: v.optional(v.pipe(v.string(), v.maxLength(100))),
 		category: v.optional(v.pipe(v.string(), v.maxLength(32)))
 	}),
-	async (input) =>
-		more(await index(), input, {
+	async (input) => {
+		const viewer = viewerDid();
+		return more(await index(), input, {
 			address: getRequestEvent().getClientAddress(),
-			signedIn: !!viewerDid()
-		})
+			signedIn: !!viewer,
+			choices: await readerChoices(viewer)
+		});
+	}
 );
+
+/**
+ * A mini-app a label covers on a list, once the reader asked to see it: the card the list left
+ * out. Nothing a list would leave out for this reader.
+ */
+export const uncover = query(tile, async (uri): Promise<Shown> => {
+	if (await pageLimited(getRequestEvent().getClientAddress()))
+		error(429, 'Too many at once. Try again in a minute.');
+	const pointer = parseTilePointer(uri)!;
+	const viewer = viewerDid();
+	const card = await uncovered(await index(), pointer.did, pointer.rkey, {
+		signedIn: !!viewer,
+		choices: await readerChoices(viewer)
+	});
+	if (!card) error(404, 'Not found');
+	return card;
+});
 
 function build<T>(make: () => T): T {
 	try {

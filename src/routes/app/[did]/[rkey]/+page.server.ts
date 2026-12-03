@@ -1,9 +1,11 @@
 import { error, redirect } from '@sveltejs/kit';
 import { actorDid } from '#lib/server/actors.js';
+import { readerChoices } from '#lib/server/choices.js';
 import { index } from '#lib/server/contrail/runtime.js';
 import { viewerDid } from '#lib/server/repo.js';
 import { authorView, getTile, listInstalls } from '#lib/server/tiles.js';
 import { DID, RKEY, tilePath, tileUri } from '#lib/site.js';
+import type { TileDetail } from '#lib/tile.js';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ params, fetch, url }) => {
@@ -13,13 +15,31 @@ export const load: PageServerLoad = async ({ params, fetch, url }) => {
 		redirect(307, `${tilePath(await actorDid(params.did, fetch), params.rkey)}${url.search}`);
 	const viewer = viewerDid();
 	const at = await index();
-	const found = await getTile(at, params.did, params.rkey, { fetch, signedIn: !!viewer });
+	const found = await getTile(at, params.did, params.rkey, {
+		fetch,
+		signedIn: !!viewer,
+		choices: await readerChoices(viewer)
+	});
 	if (!found || found.verdict.action === 'hide') error(404, 'Not found');
 	// Nothing of a mini-app is shown, and it does not run, before its author's labels are known.
 	if (found.verdict.action === 'cover')
 		error(503, 'This mini-app cannot be shown right now. Try again in a moment.');
-	const { tile, author } = found;
-	const warning = found.verdict.action === 'warn' ? found.verdict.warning : undefined;
+	const { author, verdict } = found;
+	const warning = verdict.action === 'warn' ? verdict.warning : undefined;
+	const mine = viewer === params.did;
+	// Adult content for a reader who has it switched off (everyone, for now): covered with no
+	// "Show", and nothing of it is sent. Its author still sees their own.
+	const locked = verdict.action === 'warn' && !verdict.override && !mine;
+	const tile: TileDetail = locked
+		? {
+				...pick(found.tile, ['uri', 'cid', 'did', 'rkey', 'installs']),
+				name: '',
+				categories: [],
+				screenshots: [],
+				files: 0,
+				bytes: 0
+			}
+		: found.tile;
 	const installed = viewer
 		? (await listInstalls(at, viewer, tileUri(params.did, params.rkey))).length > 0
 		: false;
@@ -33,7 +53,11 @@ export const load: PageServerLoad = async ({ params, fetch, url }) => {
 		tile,
 		author: authorView(author),
 		warning,
+		locked,
 		installed,
-		mine: viewer === params.did
+		mine
 	};
 };
+
+const pick = <T extends object, K extends keyof T>(from: T, keys: K[]) =>
+	Object.fromEntries(keys.map((key) => [key, from[key]])) as Pick<T, K>;

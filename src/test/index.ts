@@ -80,9 +80,33 @@ export const install = (actor: string, rkey: string, subject: string, day = 2) =
 		createdAt: `2026-11-${String(day).padStart(2, '0')}T12:00:00.000Z`
 	});
 
+/** The operator's moderator account in tests. */
+export const MODERATOR = did('moderator');
+
+/** A takedown (or another action) on an account or a record, by the operator's moderator. */
+export const takedown = (subject: string, rkey = '3maa', action = '!takedown') =>
+	createIngestEvent({
+		did: MODERATOR,
+		collection: 'tools.atmo.moderation.action',
+		rkey,
+		operation: 'create',
+		cid: `cid-moderator-${rkey}`,
+		value: {
+			$type: 'tools.atmo.moderation.action',
+			subject,
+			action,
+			createdAt: '2026-12-02T00:00:00.000Z'
+		},
+		timeUs: now
+	});
+
 export async function setup(events: ReturnType<typeof event>[] = []) {
 	const db = createSqliteDatabase(':memory:');
-	const contrail = new Contrail({ ...config, db });
+	const contrail = new Contrail({
+		...config,
+		moderation: { moderators: [MODERATOR], reports: false },
+		db
+	});
 	await contrail.init();
 	await createAppIndexes(db);
 	if (events.length) await ingestRecords(db, events, contrail.config);

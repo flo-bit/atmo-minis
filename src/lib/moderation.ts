@@ -5,16 +5,65 @@
 
 const HIDE_LABELS = new Set(['!takedown', '!hide', '!suspend', 'dmca-violation', 'doxxing']);
 
-const WARN_LABELS: Record<string, string> = {
-	porn: 'Adult content',
-	sexual: 'Suggestive content',
-	nudity: 'Nudity',
-	'graphic-media': 'Graphic media',
-	gore: 'Graphic media',
-	'!warn': 'Content warning'
+/** What a reader chose for a label, in Bluesky's words: show it, cover it, or leave it out. */
+export type Choice = 'ignore' | 'warn' | 'hide';
+
+type LabelRule = {
+	/** What a covered mini-app says it is. */
+	reason: string;
+	/** Shown only to readers who switched adult content on (Bluesky's `adult` flag). */
+	adult?: true;
+	/** Bluesky's default. */
+	choice: Choice;
+	/** Not up to the reader. */
+	fixed?: true;
+	/** Not up to the reader: for a store whose items are code, never on a list or in the API. */
+	store?: true;
+	/** The label a reader's choice is made for, where this is an older name of it. */
+	as?: string;
 };
 
-/** Asks apps not to show the account to people who are not signed in. */
+/**
+ * The labels that cover or leave out a mini-app, from its account or the record, with
+ * Bluesky's defaults. Any other label changes nothing: there is no allowlist.
+ */
+const LABELS: Record<string, LabelRule> = {
+	porn: { reason: 'Adult content', adult: true, choice: 'hide' },
+	sexual: { reason: 'Suggestive content', adult: true, choice: 'warn' },
+	nudity: { reason: 'Nudity', adult: true, choice: 'ignore' },
+	'graphic-media': { reason: 'Graphic media', choice: 'warn' },
+	gore: { reason: 'Graphic media', choice: 'warn', as: 'graphic-media' },
+	'!warn': { reason: 'Content warning', choice: 'warn', fixed: true },
+	// Bluesky's moderation service puts these on accounts and records. A mini-app is code that
+	// runs: whatever a reader chose, they keep it off every list.
+	spam: { reason: 'Spam', choice: 'hide', store: true },
+	impersonation: { reason: 'Impersonation', choice: 'hide', store: true },
+	scam: { reason: 'Scam', choice: 'hide', store: true },
+	misleading: { reason: 'Misleading', choice: 'hide', store: true },
+	security: { reason: 'Security concerns', choice: 'hide', store: true },
+	'unsafe-link': { reason: 'Unsafe link', choice: 'hide', store: true },
+	inauthentic: { reason: 'Inauthentic account', choice: 'hide', store: true }
+};
+
+/** A reader's label settings, as Bluesky keeps them (`adultContentPref`, `contentLabelPref`). */
+export type LabelChoices = {
+	adultContent: boolean;
+	/** Only what differs from Bluesky's default. */
+	labels: Partial<Record<string, Choice>>;
+};
+
+/**
+ * Bluesky's defaults, for every reader, signed in or not: adult content off (so `porn`,
+ * `sexual` and `nudity` are never shown), graphic media and `!warn` covered until the reader
+ * asks. The reader's own settings live in their Bluesky preferences; reading them would need
+ * another permission at sign-in (see `server/choices.ts`).
+ */
+export const DEFAULT_CHOICES: LabelChoices = Object.freeze({
+	adultContent: false,
+	labels: Object.freeze({})
+});
+
+/** Asks apps not to show the account (or the record) to people who are not signed in. */
 const NO_UNAUTHENTICATED = '!no-unauthenticated';
 
 /** Extracts `com.atproto.label.defs#selfLabels` values from any record. */
@@ -72,33 +121,77 @@ export type Author =
 	| { did: string; state: 'gone' }
 	| { did: string; state: 'unknown' };
 
+/**
+ * Where a mini-app is shown. `list`: a card on a list, the library, an author's page. `page`:
+ * its own page. `api`: the public API, the same for everyone, for apps that cover or leave out
+ * by their own reader's settings.
+ */
+export type Context = 'list' | 'page' | 'api';
+
 export type Verdict =
 	/** Shown and playable. */
 	| { action: 'allow' }
-	/** Shown only on its own pages, covered until the reader asks; never on a list or in the API. */
-	| { action: 'warn'; warning: string }
+	/**
+	 * Covered: nothing of it but `warning` (and its author) until the reader asks, which they may
+	 * only when `override`. On a list it keeps its place; in the API a list has it as a stub.
+	 * `labels`: the ones that cover it.
+	 */
+	| { action: 'warn'; warning: string; labels: string[]; override: boolean }
 	/** Not shown at all, as if it did not exist. */
 	| { action: 'hide' }
 	/** Not shown for now: who published it could not be checked. */
 	| { action: 'cover' };
 
+/** What one label does for this reader: nothing, cover, leave out, or leave out for good. */
+function treatment(label: string, choices: LabelChoices): Choice | 'locked' {
+	const rule = LABELS[label];
+	if (rule.adult && !choices.adultContent) return 'locked';
+	if (rule.store || rule.fixed) return rule.choice;
+	return choices.labels[rule.as ?? label] ?? rule.choice;
+}
+
 /**
  * The one decision every list, page and API method goes by. `recordLabels` are the record's own
  * self-labels. `signedIn`: whether this response is for a signed-in reader alone (never for a
- * list or an API answer that may be cached for everyone).
+ * list or an API answer that may be cached for everyone). `choices`: the reader's label
+ * settings (`readerChoices`).
  */
 export function verdict(
 	author: Author | undefined,
 	recordLabels: readonly string[] = [],
-	{ signedIn = false } = {}
+	{
+		signedIn = false,
+		context = 'list',
+		choices = DEFAULT_CHOICES
+	}: { signedIn?: boolean; context?: Context; choices?: LabelChoices } = {}
 ): Verdict {
 	if (!author || author.state === 'unknown') return { action: 'cover' };
 	if (author.state === 'gone') return { action: 'hide' };
 	const labels = [...new Set([...author.labels, ...recordLabels])];
 	if (labels.some((label) => HIDE_LABELS.has(label))) return { action: 'hide' };
-	if (!signedIn && author.labels.includes(NO_UNAUTHENTICATED)) return { action: 'hide' };
-	const warned = labels.filter((label) => Object.hasOwn(WARN_LABELS, label));
-	if (warned.length)
-		return { action: 'warn', warning: [...new Set(warned.map((l) => WARN_LABELS[l]))].join(', ') };
-	return { action: 'allow' };
+	// Asked of the account, or by the record for itself.
+	if (!signedIn && labels.includes(NO_UNAUTHENTICATED)) return { action: 'hide' };
+	const found = labels.filter((label) => Object.hasOwn(LABELS, label));
+	if (!found.length) return { action: 'allow' };
+	const reasons = (of: string[]) =>
+		[...new Set(of.map((label) => LABELS[label].reason))].join(', ');
+
+	// Other apps decide by their own reader's settings: they get everything but the store's own.
+	if (context === 'api')
+		return found.some((label) => LABELS[label].store)
+			? { action: 'hide' }
+			: { action: 'warn', warning: reasons(found), labels: found, override: true };
+
+	const applied = found.map((label) => [label, treatment(label, choices)] as const);
+	const shown = applied.filter(([, how]) => how !== 'ignore').map(([label]) => label);
+	if (!shown.length) return { action: 'allow' };
+	const leftOut = applied.some(([, how]) => how === 'hide' || how === 'locked');
+	if (context === 'list' && leftOut) return { action: 'hide' };
+	return {
+		action: 'warn',
+		warning: reasons(shown),
+		labels: shown,
+		// Adult content stays covered for a reader who has it switched off.
+		override: !applied.some(([, how]) => how === 'locked')
+	};
 }

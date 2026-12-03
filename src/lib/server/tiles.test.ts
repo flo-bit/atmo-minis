@@ -1,9 +1,25 @@
 import { describe, expect, it } from 'vitest';
-import { authorsOf, did, install, setup, tile, tileAt, CID_B } from '../../test/index.js';
+import { authorsOf, did, install, setup, takedown, tile, tileAt, CID_B } from '../../test/index.js';
 import { listed } from '../contrail.config.js';
-import { getTile, library, listCategories, listTiles, searchQuery } from './tiles.js';
+import {
+	getTile,
+	library,
+	listCategories,
+	listTiles,
+	searchQuery,
+	uncovered,
+	type LibraryEntry
+} from './tiles.js';
 
-const names = (tiles: { name: string }[]) => tiles.map((t) => t.name);
+/** What a list shows: a name, or that a label covers it, or that it is gone. */
+const names = (tiles: LibraryEntry[]) =>
+	tiles.map((t) =>
+		'unavailable' in t
+			? '(not available)'
+			: 'covered' in t
+				? `(covered: ${t.covered.reason})`
+				: t.name
+	);
 const authors = authorsOf();
 
 describe('what the index stores', () => {
@@ -44,7 +60,7 @@ describe('install counts', () => {
 			install('carol', '3cab', tileAt('alice', '3aab'))
 		]);
 		const { tiles } = await listTiles(index, { sort: 'popular', limit: 10 }, { authors });
-		expect(tiles.map((t) => [t.name, t.installs])).toEqual([
+		expect(tiles.map((t) => [names([t])[0], t.installs])).toEqual([
 			['Twice', 2],
 			['Once', 1]
 		]);
@@ -132,24 +148,98 @@ describe('moderation on lists', () => {
 		tile('unknown', '3aaa', 'Unknown', { start: 'bafkreie', day: 6 }),
 		tile('private', '3aaa', 'Signed-in only', { start: 'bafkreif', day: 7 }),
 		tile('clean', '3aab', 'Self-labelled', { start: 'bafkreig', day: 8, labels: ['porn'] }),
-		tile('clean', '3aac', 'Self-hidden', { start: 'bafkreih', day: 9, labels: ['!hide'] })
+		tile('clean', '3aac', 'Self-hidden', { start: 'bafkreih', day: 9, labels: ['!hide'] }),
+		tile('graphic', '3aaa', 'Graphic', { start: 'bafkreii', day: 10 }),
+		tile('spam', '3aaa', 'Spam', { start: 'bafkreij', day: 11 }),
+		tile('clean', '3aad', 'Self-warned', { start: 'bafkreik', day: 12, labels: ['!warn'] }),
+		tile('clean', '3aae', 'Asks for sign-in', {
+			start: 'bafkreil',
+			day: 13,
+			labels: ['!no-unauthenticated']
+		})
 	];
 	const special = authorsOf({
 		takendown: { labels: ['!takedown'] },
 		hidden: { labels: ['!hide'] },
 		adult: { labels: ['porn'] },
+		graphic: { labels: ['graphic-media'] },
+		spam: { labels: ['spam'] },
 		gone: 'gone',
 		unknown: 'unknown',
 		private: { labels: ['!no-unauthenticated'] }
 	});
 
-	it.each(['popular', 'new'] as const)('%s lists only authors known to be clean', async (sort) => {
+	it.each(['popular', 'new'] as const)(
+		'%s lists clean authors, covers what a label covers, and leaves out the rest',
+		async (sort) => {
+			const index = await setup(events);
+			const { tiles } = await listTiles(index, { sort, limit: 20 }, { authors: special });
+			expect(names(tiles).sort()).toEqual([
+				'(covered: Content warning)',
+				'(covered: Graphic media)',
+				'Clean'
+			]);
+			// A signed-in reader's own page also lists what asks for signed-in readers only.
+			const mine = await listTiles(
+				index,
+				{ sort, limit: 20, signedIn: true },
+				{ authors: special }
+			);
+			expect(names(mine.tiles).sort()).toEqual([
+				'(covered: Content warning)',
+				'(covered: Graphic media)',
+				'Asks for sign-in',
+				'Clean',
+				'Signed-in only'
+			]);
+		}
+	);
+
+	it('a covered card keeps its place with nothing of the mini-app but who made it and why', async () => {
 		const index = await setup(events);
-		const { tiles } = await listTiles(index, { sort, limit: 20 }, { authors: special });
-		expect(names(tiles)).toEqual(['Clean']);
-		// A signed-in reader's own page also lists accounts that ask for signed-in readers only.
-		const mine = await listTiles(index, { sort, limit: 20, signedIn: true }, { authors: special });
-		expect(names(mine.tiles).sort()).toEqual(['Clean', 'Signed-in only']);
+		const { tiles } = await listTiles(
+			index,
+			{ sort: 'new', limit: 20, did: did('graphic') },
+			{ authors: special }
+		);
+		expect(tiles).toEqual([
+			{
+				uri: tileAt('graphic', '3aaa'),
+				cid: 'cid-graphic-3aaa',
+				did: did('graphic'),
+				rkey: '3aaa',
+				installs: 0,
+				createdAt: '2026-11-10T00:00:00.000Z',
+				author: { did: did('graphic'), handle: `${did('graphic').slice(8, 14)}.test` },
+				covered: { reason: 'Graphic media', labels: ['graphic-media'] }
+			}
+		]);
+	});
+
+	it('“Show” gives a covered card whole, and nothing a list leaves out', async () => {
+		const index = await setup(events);
+		const show = async (name: string, rkey = '3aaa') =>
+			(await uncovered(index, did(name), rkey, { authors: special }))?.name ?? null;
+		expect(await show('graphic')).toBe('Graphic');
+		expect(await show('clean', '3aad')).toBe('Self-warned');
+		expect(await show('clean')).toBe('Clean');
+		for (const name of ['adult', 'spam', 'hidden', 'unknown', 'private'])
+			expect(await show(name), name).toBeNull();
+		expect(await show('clean', '3aab')).toBeNull();
+	});
+
+	it('a moderator’s takedown of an account or a record takes it off every list and page', async () => {
+		const index = await setup(events);
+		await index.add([takedown(did('clean'), '3maa'), takedown(tileAt('graphic', '3aaa'), '3mab')]);
+		const { tiles } = await listTiles(index, { sort: 'new', limit: 20 }, { authors: special });
+		expect(tiles).toEqual([]);
+		expect(await getTile(index, did('clean'), '3aaa', { authors: special })).toBeNull();
+		expect(await getTile(index, did('graphic'), '3aaa', { authors: special })).toBeNull();
+		// Deleting the action undoes it.
+		await index.add([
+			{ ...takedown(did('clean'), '3maa'), operation: 'delete', record: undefined } as never
+		]);
+		expect(await getTile(index, did('clean'), '3aaa', { authors: special })).not.toBeNull();
 	});
 
 	it('search and an author’s list follow the same rule', async () => {
@@ -159,8 +249,12 @@ describe('moderation on lists', () => {
 			{ sort: 'popular', limit: 20, search: 'game' },
 			{ authors: special }
 		);
-		expect(names(search.tiles)).toEqual(['Clean']);
-		for (const name of ['takendown', 'hidden', 'adult', 'gone', 'unknown', 'private']) {
+		expect(names(search.tiles).sort()).toEqual([
+			'(covered: Content warning)',
+			'(covered: Graphic media)',
+			'Clean'
+		]);
+		for (const name of ['takendown', 'hidden', 'adult', 'spam', 'gone', 'unknown', 'private']) {
 			const own = await listTiles(
 				index,
 				{ sort: 'new', limit: 20, did: did(name) },
@@ -268,7 +362,12 @@ describe('one mini-app', () => {
 		});
 		const of = async (name: string, signedIn = false) =>
 			(await getTile(index, did(name), '3aaa', { authors: special, signedIn }))?.verdict;
-		expect(await of('adult')).toEqual({ action: 'warn', warning: 'Adult content' });
+		expect(await of('adult')).toEqual({
+			action: 'warn',
+			warning: 'Adult content',
+			labels: ['porn'],
+			override: false
+		});
 		expect(await of('hidden')).toEqual({ action: 'hide' });
 		expect(await of('unknown')).toEqual({ action: 'cover' });
 		expect(await of('private')).toEqual({ action: 'hide' });
@@ -283,7 +382,7 @@ describe('one mini-app', () => {
 });
 
 describe('library', () => {
-	it('lists each installed mini-app once, latest installed first, and skips deleted ones', async () => {
+	it('lists each installed mini-app once, latest installed first, a deleted one as not available', async () => {
 		const index = await setup([
 			tile('alice', '3aaa', 'First'),
 			tile('alice', '3aab', 'Second', { start: CID_B }),
@@ -293,28 +392,48 @@ describe('library', () => {
 			install('bob', '3bad', tileAt('alice', '3zzz'), 5),
 			install('carol', '3caa', tileAt('alice', '3aab'), 2)
 		]);
-		expect(names(await library(index, did('bob'), { authors }))).toEqual(['First', 'Second']);
+		// The deleted one is still there to uninstall.
+		expect(names(await library(index, did('bob'), { authors }))).toEqual([
+			'(not available)',
+			'First',
+			'Second'
+		]);
 	});
 
-	it('follows the labels: hidden and unchecked authors are left out, warned ones lose their picture', async () => {
+	it('follows the labels: covered as on lists, unavailable when hidden, nothing while unchecked', async () => {
 		const index = await setup([
 			tile('adult', '3aaa', 'Adult'),
+			tile('graphic', '3aaa', 'Graphic'),
 			tile('hidden', '3aaa', 'Hidden'),
 			tile('unknown', '3aaa', 'Unknown'),
-			install('bob', '3baa', tileAt('adult', '3aaa')),
-			install('bob', '3bab', tileAt('hidden', '3aaa')),
-			install('bob', '3bac', tileAt('unknown', '3aaa'))
+			tile('removed', '3aaa', 'Removed'),
+			install('bob', '3baa', tileAt('adult', '3aaa'), 1),
+			install('bob', '3bab', tileAt('graphic', '3aaa'), 2),
+			install('bob', '3bac', tileAt('hidden', '3aaa'), 3),
+			install('bob', '3bad', tileAt('unknown', '3aaa'), 4),
+			install('bob', '3bae', tileAt('removed', '3aaa'), 5),
+			takedown(did('removed'))
 		]);
 		const special = authorsOf({
 			adult: { labels: ['porn'] },
+			graphic: { labels: ['graphic-media'] },
 			hidden: { labels: ['!takedown'] },
 			unknown: 'unknown'
 		});
 		const mine = await library(index, did('bob'), { authors: special });
-		expect(names(mine)).toEqual(['Adult']);
-		expect(mine[0].icon).toBeUndefined();
-		expect(mine[0].screenshot).toBeUndefined();
-		expect(mine[0].warning).toBe('Adult content');
+		expect(names(mine)).toEqual([
+			'(not available)',
+			'(not available)',
+			'(covered: Graphic media)',
+			'(not available)'
+		]);
+		expect(mine.map((entry) => entry.uri)).toEqual([
+			tileAt('removed', '3aaa'),
+			tileAt('hidden', '3aaa'),
+			tileAt('graphic', '3aaa'),
+			tileAt('adult', '3aaa')
+		]);
+		expect(JSON.stringify(mine)).not.toMatch(/Graphic"|Adult"|cdn\.bsky\.app/);
 	});
 });
 

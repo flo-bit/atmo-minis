@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { extractSelfLabels, verdict, type Author } from './moderation.js';
+import { readerChoices } from './server/choices.js';
+import {
+	DEFAULT_CHOICES,
+	extractSelfLabels,
+	verdict,
+	type Author,
+	type LabelChoices
+} from './moderation.js';
 
 const known = (labels: string[] = []): Author => ({
 	did: 'did:plc:aaaaaaaaaaaaaaaaaaaaaaaa',
@@ -24,21 +31,113 @@ describe('verdict', () => {
 		expect(verdict(known(['porn']), ['!hide'])).toEqual({ action: 'hide' });
 	});
 
-	it('warns for adult and graphic labels, from the account or the record', () => {
-		expect(verdict(known(['porn']))).toEqual({ action: 'warn', warning: 'Adult content' });
-		expect(verdict(known(), ['gore', 'graphic-media'])).toEqual({
-			action: 'warn',
-			warning: 'Graphic media'
-		});
-	});
-
-	it('shows signed-in-only accounts to signed-in readers alone', () => {
+	it('shows signed-in-only accounts and records to signed-in readers alone', () => {
 		expect(verdict(known(['!no-unauthenticated']))).toEqual({ action: 'hide' });
 		expect(verdict(known(['!no-unauthenticated']), [], { signedIn: true })).toEqual({
 			action: 'allow'
 		});
-		// A record cannot ask for that on its author's behalf, nor lift it.
-		expect(verdict(known(), ['!no-unauthenticated'])).toEqual({ action: 'allow' });
+		// A record can ask that for itself.
+		expect(verdict(known(), ['!no-unauthenticated'])).toEqual({ action: 'hide' });
+		expect(verdict(known(), ['!no-unauthenticated'], { signedIn: true })).toEqual({
+			action: 'allow'
+		});
+		expect(verdict(known(['!no-unauthenticated']), [], { context: 'api' })).toEqual({
+			action: 'hide'
+		});
+	});
+
+	const list = (labels: string[], record: string[] = [], choices?: LabelChoices) =>
+		verdict(known(labels), record, { context: 'list', choices });
+	const page = (labels: string[], record: string[] = [], choices?: LabelChoices) =>
+		verdict(known(labels), record, { context: 'page', choices });
+	const api = (labels: string[], record: string[] = []) =>
+		verdict(known(labels), record, { context: 'api' });
+
+	it('adult content, switched off for every reader: off lists, its page covered with no Show', () => {
+		for (const label of ['porn', 'sexual', 'nudity']) {
+			expect(list([label]), label).toEqual({ action: 'hide' });
+			expect(list([], [label]), label).toEqual({ action: 'hide' });
+			expect(page([label]), label).toMatchObject({ action: 'warn', override: false });
+		}
+		expect(page(['porn'])).toEqual({
+			action: 'warn',
+			warning: 'Adult content',
+			labels: ['porn'],
+			override: false
+		});
+	});
+
+	it('graphic media and !warn: covered on lists and on its page, with Show', () => {
+		expect(list(['graphic-media'])).toEqual({
+			action: 'warn',
+			warning: 'Graphic media',
+			labels: ['graphic-media'],
+			override: true
+		});
+		expect(list([], ['gore', 'graphic-media'])).toMatchObject({ warning: 'Graphic media' });
+		expect(list(['!warn'])).toMatchObject({ action: 'warn', warning: 'Content warning' });
+		expect(page(['graphic-media'])).toMatchObject({ action: 'warn', override: true });
+	});
+
+	it('several labels: the strictest wins, and every reason is said', () => {
+		expect(list(['graphic-media'], ['porn'])).toEqual({ action: 'hide' });
+		expect(page(['graphic-media'], ['porn'])).toEqual({
+			action: 'warn',
+			warning: 'Graphic media, Adult content',
+			labels: ['graphic-media', 'porn'],
+			override: false
+		});
+	});
+
+	it('spam, impersonation, scams and the like: never on a list or in the API, whatever a reader chose', () => {
+		const anything: LabelChoices = { adultContent: true, labels: { spam: 'ignore' } };
+		for (const label of [
+			'spam',
+			'impersonation',
+			'scam',
+			'misleading',
+			'security',
+			'unsafe-link'
+		]) {
+			expect(list([label], [], anything), label).toEqual({ action: 'hide' });
+			expect(list([], [label]), label).toEqual({ action: 'hide' });
+			expect(api([label]), label).toEqual({ action: 'hide' });
+			expect(page([label]), label).toMatchObject({ action: 'warn', override: true });
+		}
+	});
+
+	it('the API covers what a label covers, adult content included, for other apps to decide', () => {
+		expect(api(['porn'])).toEqual({
+			action: 'warn',
+			warning: 'Adult content',
+			labels: ['porn'],
+			override: true
+		});
+		expect(api([], ['nudity'])).toMatchObject({ action: 'warn', labels: ['nudity'] });
+		expect(api(['graphic-media', '!warn'])).toMatchObject({ labels: ['graphic-media', '!warn'] });
+		expect(api(['!hide'])).toEqual({ action: 'hide' });
+	});
+
+	it('goes by the reader’s choices once there are any: Bluesky’s defaults with adult content on', () => {
+		const adult: LabelChoices = { adultContent: true, labels: {} };
+		expect(list(['porn'], [], adult)).toEqual({ action: 'hide' });
+		expect(page(['porn'], [], adult)).toMatchObject({ action: 'warn', override: true });
+		expect(list(['sexual'], [], adult)).toMatchObject({ action: 'warn', override: true });
+		expect(list(['nudity'], [], adult)).toEqual({ action: 'allow' });
+		const chosen: LabelChoices = {
+			adultContent: false,
+			labels: { 'graphic-media': 'hide', '!warn': 'ignore' }
+		};
+		expect(list(['gore'], [], chosen)).toEqual({ action: 'hide' });
+		// Not the reader's to change.
+		expect(list(['!warn'], [], chosen)).toMatchObject({ action: 'warn' });
+		const shown: LabelChoices = { adultContent: false, labels: { 'graphic-media': 'ignore' } };
+		expect(list(['graphic-media'], [], shown)).toEqual({ action: 'allow' });
+	});
+
+	it('today every reader gets Bluesky’s defaults', async () => {
+		expect(await readerChoices('did:plc:aaaaaaaaaaaaaaaaaaaaaaaa')).toEqual(DEFAULT_CHOICES);
+		expect(await readerChoices(null)).toEqual({ adultContent: false, labels: {} });
 	});
 
 	it('allows everything else: there is no allowlist', () => {

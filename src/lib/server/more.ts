@@ -1,4 +1,5 @@
 import { error } from '@sveltejs/kit';
+import type { LabelChoices } from '../moderation.js';
 import { usedCategory, type Categories } from './categories.js';
 import { pageLimited } from './rate-limit.js';
 import { listTiles, type Deps, type Index } from './tiles.js';
@@ -18,7 +19,7 @@ export type More = {
 export async function moreTiles(
 	at: Index,
 	input: More,
-	{ address, signedIn }: { address: string; signedIn: boolean },
+	{ address, signedIn, choices }: { address: string; signedIn: boolean; choices?: LabelChoices },
 	deps: Deps & { categories?: (at: Index) => Promise<Categories> } = {}
 ) {
 	if (await pageLimited(address)) error(429, 'Too many at once. Try again in a minute.');
@@ -26,5 +27,5 @@ export async function moreTiles(
 		? await usedCategory(at, input.category, deps.categories)
 		: undefined;
 	if (category === null) return { tiles: [] };
-	return listTiles(at, { ...input, category, limit: 24, signedIn }, deps);
+	return listTiles(at, { ...input, category, limit: 24, signedIn, choices }, deps);
 }

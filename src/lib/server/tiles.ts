@@ -1,14 +1,37 @@
 import type { Database, RecordRow } from '@atmo-dev/contrail';
 import { listed } from '../contrail.config.js';
-import { extractSelfLabels, verdict, type Author, type Verdict } from '../moderation.js';
+import {
+	extractSelfLabels,
+	verdict,
+	type Author,
+	type Context,
+	type LabelChoices,
+	type Verdict
+} from '../moderation.js';
 import { INSTALL, TILE, tileUri } from '../site.js';
 import {
 	category as cleanCategory,
 	spellings,
 	tileCard,
 	tileDetail,
+	type AuthorView,
+	type Covered,
+	type LibraryEntry,
+	type Listed,
+	type Shown,
 	type TileCard,
 	type TileDetail
+} from '../tile.js';
+
+export {
+	isCovered,
+	isUnavailable,
+	type AuthorView,
+	type Covered,
+	type LibraryEntry,
+	type Listed,
+	type Shown,
+	type Unavailable
 } from '../tile.js';
 import { loadAuthors } from './authors.js';
 
@@ -26,8 +49,23 @@ export type Index = { db: Database; contrail: { query: Query } };
 type Authors = typeof loadAuthors;
 export type Deps = { authors?: Authors; fetch?: typeof fetch };
 
-export type AuthorView = { did: string; handle?: string; displayName?: string; avatar?: string };
-export type Listed = TileCard & { author: AuthorView };
+/** What a list may show of a mini-app a label covers. */
+export function coveredCard(
+	card: TileCard,
+	author: AuthorView,
+	decision: Extract<Verdict, { action: 'warn' }>
+): Covered {
+	return {
+		uri: card.uri,
+		cid: card.cid,
+		did: card.did,
+		rkey: card.rkey,
+		installs: card.installs,
+		...(card.createdAt ? { createdAt: card.createdAt } : {}),
+		author,
+		covered: { reason: decision.warning, labels: decision.labels }
+	};
+}
 
 export const authorView = (author: Author): AuthorView =>
 	author.state === 'known'
@@ -60,6 +98,10 @@ export type ListOptions = {
 	 * ask to be shown to signed-in readers only are listed. Never set for the public API.
 	 */
 	signedIn?: boolean;
+	/** `api`: covered mini-apps are listed for other apps to cover by their own reader's settings. */
+	context?: Extract<Context, 'list' | 'api'>;
+	/** The reader's label settings (`readerChoices`); Bluesky's defaults when not given. */
+	choices?: LabelChoices;
 };
 
 /** A page can come back short while more follow: authors are checked after the query. */
@@ -150,10 +192,13 @@ export async function listTiles(
 			if (!card || !author) continue;
 			if (author.state === 'unknown') incomplete = true;
 			const decision = verdict(author, extractSelfLabels(parsed.value), {
-				signedIn: options.signedIn
+				signedIn: options.signedIn,
+				context: options.context ?? 'list',
+				choices: options.choices
 			});
-			if (decision.action !== 'allow') continue;
-			tiles.push({ ...card, author: authorView(author) });
+			if (decision.action === 'warn') tiles.push(coveredCard(card, authorView(author), decision));
+			else if (decision.action === 'allow') tiles.push({ ...card, author: authorView(author) });
+			else continue;
 			if (tiles.length === options.limit) {
 				if (index < rows.length - 1 && !search) cursor = cursorAfter(row, options);
 				break;
@@ -175,7 +220,7 @@ export async function getTile(
 	{ db, contrail }: Index,
 	did: string,
 	rkey: string,
-	deps: Deps & { signedIn?: boolean } = {}
+	deps: Deps & { signedIn?: boolean; context?: Context; choices?: LabelChoices } = {}
 ): Promise<TilePage | null> {
 	const where = listed();
 	// The address names one record: an older record of the same mini-app still has its page.
@@ -194,7 +239,34 @@ export async function getTile(
 		(await (deps.authors ?? loadAuthors)([did], { fetch: deps.fetch })).get(did) ??
 		({ did, state: 'unknown' } as Author);
 	const labels = extractSelfLabels(parsed.value);
-	return { tile, author, labels, verdict: verdict(author, labels, { signedIn: deps.signedIn }) };
+	return {
+		tile,
+		author,
+		labels,
+		verdict: verdict(author, labels, {
+			signedIn: deps.signedIn,
+			context: deps.context ?? 'page',
+			choices: deps.choices
+		})
+	};
+}
+
+/**
+ * A mini-app a list covered, once the reader asked to see it: its card. Null for anything a list
+ * leaves out for this reader (adult content they have off, spam, hidden, unchecked).
+ */
+export async function uncovered(
+	at: Index,
+	did: string,
+	rkey: string,
+	deps: Deps & { signedIn?: boolean; choices?: LabelChoices } = {}
+): Promise<Shown | null> {
+	const found = await getTile(at, did, rkey, { ...deps, context: 'list' });
+	const action = found?.verdict.action;
+	if (!found || (action !== 'allow' && action !== 'warn')) return null;
+	// eslint-disable-next-line @typescript-eslint/no-unused-vars
+	const { screenshots, sizing, files, bytes, preview, ...card } = found.tile;
+	return { ...card, author: authorView(found.author) };
 }
 
 /** The categories listed mini-apps have, with how many authors use each, most used first. */
@@ -261,12 +333,16 @@ export async function listInstalls(
 	return installs;
 }
 
-/** The mini-apps an account installed, one entry each, the latest installed first. */
+/**
+ * The mini-apps an account installed, one entry each, the latest installed first. One that is
+ * gone is an entry of its own, with nothing of it but its address, so that it can still be
+ * uninstalled.
+ */
 export async function library(
 	index: Index,
 	did: string,
-	deps: Deps = {}
-): Promise<(Listed & { warning?: string })[]> {
+	deps: Deps & { choices?: LabelChoices } = {}
+): Promise<LibraryEntry[]> {
 	const installs = await listInstalls(index, did);
 	const uris = [...new Set(installs.map((install) => install.subject))].slice(0, 200);
 	if (!uris.length) return [];
@@ -287,23 +363,24 @@ export async function library(
 	const authors = await (deps.authors ?? loadAuthors)([...new Set(records.map((row) => row.did))], {
 		fetch: deps.fetch
 	});
-	return uris.flatMap((uri): (Listed & { warning?: string })[] => {
+	return uris.flatMap((uri): LibraryEntry[] => {
 		const row = byUri.get(uri);
-		if (!row) return [];
+		if (!row) return [{ uri, unavailable: true }];
 		const parsed = parse(row);
 		const card = tileCard(parsed);
 		const author = authors.get(row.did);
-		if (!card || !author) return [];
+		if (!card) return [{ uri, unavailable: true }];
+		// Not known yet: nothing of it is shown, and it is not gone either.
+		if (!author || author.state === 'unknown') return [];
 		// The library is its owner's alone, so an account that asks to be shown to signed-in
-		// readers only is shown; a warning covers the picture, as on the mini-app's page.
-		const decision = verdict(author, extractSelfLabels(parsed.value), { signedIn: true });
-		if (decision.action === 'hide' || decision.action === 'cover') return [];
-		if (decision.action === 'warn') {
-			// eslint-disable-next-line @typescript-eslint/no-unused-vars
-			const { icon, screenshot, ...bare } = card;
-			return [{ ...bare, author: authorView(author), warning: decision.warning }];
-		}
-		return [{ ...card, author: authorView(author) }];
+		// readers only is shown. Covered as on any list.
+		const decision = verdict(author, extractSelfLabels(parsed.value), {
+			signedIn: true,
+			choices: deps.choices
+		});
+		if (decision.action === 'warn') return [coveredCard(card, authorView(author), decision)];
+		if (decision.action === 'allow') return [{ ...card, author: authorView(author) }];
+		return [{ uri, unavailable: true }];
 	});
 }
 

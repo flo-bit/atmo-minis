@@ -3,12 +3,24 @@ import { DID, SITE_URL, tilePath } from '../site.js';
 import { category as cleanCategory } from '../tile.js';
 import type { ApiMethod } from './api-methods.js';
 import { usedCategory, type Categories } from './categories.js';
-import { getTile, listTiles, type Deps, type Index, type Listed } from './tiles.js';
+import {
+	authorView,
+	getTile,
+	isCovered,
+	listTiles,
+	type Deps,
+	type Index,
+	type Listed,
+	type Shown
+} from './tiles.js';
 
 // The public read API, for apps that want to show mini-apps without an index of their own
-// (atmo.social, mu). It reads the index, takes only the parameters below, and leaves out
-// everything the site's lists leave out: an answer is the same for everyone, so only
-// mini-apps whose author is known to carry no label are in it.
+// (atmo.social, mu). It reads the index and takes only the parameters below. An answer is the
+// same for everyone: what is hidden, taken down, or by an author who could not be checked is
+// not in it, nor is anything labelled spam, a scam and the like. A mini-app that a label covers
+// (adult content, graphic media, `!warn`) is in a list as a stub with its `labels` and nothing
+// of its own, for the app to cover or leave out by its own reader's settings; `getApp` gives
+// all of it, with the labels.
 
 export { API_METHODS, type ApiMethod } from './api-methods.js';
 
@@ -135,14 +147,18 @@ export const cacheKey = (method: ApiMethod, params: Params) =>
 		)
 	).toString();
 
-/** What a card needs, and nothing of the mini-app's files but its two pictures' addresses. */
+/**
+ * What a card needs, and nothing of the mini-app's files but its two pictures' addresses. With
+ * `labels`, a label covers it; with `covered` as well, it is a stub in a list, without its name,
+ * description and pictures: never show those before the reader chose to.
+ */
 export type AppView = {
 	uri: string;
 	cid: string | null;
-	name: string;
+	name?: string;
 	shortName?: string;
 	description?: string;
-	categories: string[];
+	categories?: string[];
 	icon?: string;
 	screenshot?: string;
 	author: Listed['author'];
@@ -150,9 +166,25 @@ export type AppView = {
 	createdAt?: string;
 	/** Its page on this site. */
 	url: string;
+	/** The labels that cover it. */
+	labels?: string[];
+	/** A stub: ask `getApp` for the rest once the reader chose to see it. */
+	covered?: true;
 };
 
-export function appView(tile: Listed): AppView {
+export function appView(tile: Listed, labels?: string[]): AppView {
+	const url = `${SITE_URL}${tilePath(tile.did, tile.rkey)}`;
+	if (isCovered(tile))
+		return {
+			uri: tile.uri,
+			cid: tile.cid,
+			author: tile.author,
+			installs: tile.installs,
+			...(tile.createdAt ? { createdAt: tile.createdAt } : {}),
+			url,
+			labels: tile.covered.labels,
+			covered: true
+		};
 	return {
 		uri: tile.uri,
 		cid: tile.cid,
@@ -165,7 +197,8 @@ export function appView(tile: Listed): AppView {
 		author: tile.author,
 		installs: tile.installs,
 		...(tile.createdAt ? { createdAt: tile.createdAt } : {}),
-		url: `${SITE_URL}${tilePath(tile.did, tile.rkey)}`
+		url,
+		...(labels?.length ? { labels } : {})
 	};
 }
 
@@ -183,15 +216,16 @@ export async function run(
 ): Promise<ApiResult> {
 	if (method === 'tools.atmo.apps.getApp') {
 		const pointer = parseTilePointer(params.uri)!;
-		const found = await getTile(index, pointer.did, pointer.rkey, deps);
+		const found = await getTile(index, pointer.did, pointer.rkey, { ...deps, context: 'api' });
 		if (found?.verdict.action === 'cover')
 			throw new Unavailable('The author could not be checked just now');
-		// Hidden, labelled and warned mini-apps are not in the API at all, as if not published.
-		if (!found || found.verdict.action !== 'allow' || found.author.state !== 'known')
+		// Hidden and taken down mini-apps are not in the API at all, as if not published.
+		const action = found?.verdict.action;
+		if (!found || found.author.state !== 'known' || (action !== 'allow' && action !== 'warn'))
 			throw new NotFound('No such mini-app');
-		const { tile, author } = found;
-		const { authorView } = await import('./tiles.js');
-		return { body: { app: appView({ ...tile, author: authorView(author) }) } };
+		const { tile, author, verdict } = found;
+		const shown: Shown = { ...tile, author: authorView(author) };
+		return { body: { app: appView(shown, verdict.action === 'warn' ? verdict.labels : []) } };
 	}
 	// A category nobody uses lists nothing, without a query (`usedCategory`).
 	if (params.category && !(await usedCategory(index, params.category, deps.categories)))
@@ -204,9 +238,13 @@ export async function run(
 			cursor: params.cursor,
 			category: params.category,
 			did: params.actor,
-			search: params.q
+			search: params.q,
+			context: 'api'
 		},
 		deps
 	);
-	return { body: { apps: tiles.map(appView), ...(cursor ? { cursor } : {}) }, incomplete };
+	return {
+		body: { apps: tiles.map((tile) => appView(tile)), ...(cursor ? { cursor } : {}) },
+		incomplete
+	};
 }

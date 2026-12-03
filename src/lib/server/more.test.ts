@@ -55,6 +55,6 @@ describe('"Show more"', () => {
 			authors,
 			categories
 		});
-		expect(found.tiles.map((t) => t.name)).toEqual(['Two', 'One']);
+		expect(found.tiles.map((t) => ('name' in t ? t.name : ''))).toEqual(['Two', 'One']);
 	});
 });

@@ -13,7 +13,7 @@
 
 <div class="flex w-full flex-col gap-8 px-5 py-8 sm:px-8">
 	<header class="flex items-center gap-4">
-		<Avatar {name} src={data.warning ? undefined : profile.avatar} size={56} />
+		<Avatar {name} src={data.covered ? undefined : profile.avatar} size={56} />
 		<div class="flex min-w-0 flex-1 flex-col">
 			<h1 class="truncate text-xl font-semibold">{name}</h1>
 			{#if profile.handle && profile.displayName}
@@ -25,9 +25,9 @@
 		{/if}
 	</header>
 
-	{#if data.warning}
+	{#if data.unlisted}
 		<p class="text-sm text-base-600 dark:text-base-400">
-			This account’s mini-apps are not listed: {data.warning.toLowerCase()}.
+			This account’s mini-apps are not listed: {data.unlisted.toLowerCase()}.
 		</p>
 	{:else}
 		<TileGrid

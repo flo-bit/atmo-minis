@@ -6,7 +6,19 @@ import { recordsTableName, visibleRecordSql, type ContrailConfig } from '@atmo-d
 const TILE_URI =
 	/^at:\/\/did:(?:plc:[a-z2-7]{24}|web:[a-z0-9.-]{1,253})\/ing\.dasl\.masl\/[A-Za-z0-9._:~-]{1,512}$/;
 
-/** The operator's own list: accounts whose mini-apps are never stored or shown. */
+/**
+ * The accounts whose `tools.atmo.moderation.action` records take a mini-app or an account down
+ * here, within a minute and without a deploy (README, "Taking something down"). From
+ * `MODERATOR_DIDS`, comma-separated; empty, nobody can.
+ */
+export function moderatorDids(value: string | undefined): string[] {
+	const dids = [...new Set((value ?? '').split(/[\s,]+/).filter(Boolean))];
+	const bad = dids.find((did) => !/^did:(?:plc:[a-z2-7]{24}|web:[a-z0-9.-]{1,253})$/.test(did));
+	if (bad) throw new TypeError(`MODERATOR_DIDS: not a did:plc or did:web: ${bad}`);
+	return dids;
+}
+
+/** The operator's own list, in code: accounts whose mini-apps are never stored or shown. */
 export const EXCLUDED_DIDS: string[] = [];
 /** Single mini-apps (at-URIs) that are never shown, whoever published them. */
 export const HIDDEN_TILES: string[] = [];
@@ -80,6 +92,14 @@ export const config: ContrailConfig = {
 	jetstreams: ['https://jetstream.us-east.bsky.network'],
 	orderedSource: { source: 'jetstream', epoch: 'atmo-apps-2026-12' },
 	excludeRepos: { dids: EXCLUDED_DIDS },
+	// Takedowns by the operator, enforced in SQL on every list, page and count. The Worker sets
+	// the moderators from its own variable (`server/contrail/runtime.ts`); this is the CLI's.
+	moderation: {
+		moderators: moderatorDids(
+			typeof process === 'undefined' ? undefined : process.env.MODERATOR_DIDS
+		),
+		reports: false
+	},
 	// Handles, avatars and labels come from Bluesky's API when a page is shown. Without this,
 	// every profile change on the network would pass through each ingest cycle.
 	profiles: [],

@@ -97,6 +97,25 @@ export type TileCard = {
 	createdAt?: string;
 };
 
+export type AuthorView = { did: string; handle?: string; displayName?: string; avatar?: string };
+/** A mini-app on a list. */
+export type Shown = TileCard & { author: AuthorView };
+/**
+ * A mini-app a label covers: who published it and why it is covered, and nothing of its own (no
+ * name, no picture) until the reader asks for it.
+ */
+export type Covered = Pick<TileCard, 'uri' | 'cid' | 'did' | 'rkey' | 'installs' | 'createdAt'> & {
+	author: AuthorView;
+	covered: { reason: string; labels: string[] };
+};
+export type Listed = Shown | Covered;
+export const isCovered = (tile: Listed): tile is Covered => 'covered' in tile;
+
+/** An installed mini-app that is not there any more: deleted, taken down, or hidden by a label. */
+export type Unavailable = { uri: string; unavailable: true };
+export type LibraryEntry = Listed | Unavailable;
+export const isUnavailable = (entry: LibraryEntry): entry is Unavailable => 'unavailable' in entry;
+
 export type TileDetail = TileCard & {
 	screenshots: { url: string; label?: string }[];
 	sizing?: Sizing;

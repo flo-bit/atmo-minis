@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { authorsOf, did, install, setup, tile, tileAt, CID_B, CID_PIC } from '../../test/index.js';
+import {
+	authorsOf,
+	did,
+	install,
+	setup,
+	takedown,
+	tile,
+	tileAt,
+	CID_B,
+	CID_PIC
+} from '../../test/index.js';
 import {
 	API_METHODS,
 	InvalidRequest,
@@ -186,48 +196,96 @@ describe('moderation in the API', () => {
 		tile('clean', '3aaa', 'Clean'),
 		tile('hidden', '3aaa', 'Hidden game'),
 		tile('adult', '3aaa', 'Adult game'),
+		tile('graphic', '3aaa', 'Graphic game'),
+		tile('spam', '3aaa', 'Spam game'),
 		tile('gone', '3aaa', 'Gone game'),
 		tile('unknown', '3aaa', 'Unknown game'),
 		tile('private', '3aaa', 'Private game'),
-		tile('clean', '3aab', 'Labelled itself', { start: CID_B, labels: ['sexual'] })
+		tile('removed', '3aaa', 'Taken down here'),
+		tile('clean', '3aab', 'Labelled itself', { start: CID_B, labels: ['sexual'] }),
+		takedown(tileAt('removed', '3aaa'))
 	];
 	const special = authorsOf({
 		hidden: { labels: ['!hide'] },
 		adult: { labels: ['porn'] },
+		graphic: { labels: ['graphic-media'] },
+		spam: { labels: ['spam'] },
 		gone: 'gone',
 		unknown: 'unknown',
 		private: { labels: ['!no-unauthenticated'] }
 	});
 	const deps = { authors: special };
+	type App = { name?: string; covered?: true; labels?: string[]; author: { did: string } };
+	const summary = (apps: App[]) =>
+		apps.map((a) => (a.covered ? `covered: ${a.labels!.join(', ')}` : a.name!)).sort();
 
 	it.each([
 		[POPULAR, ''],
 		[NEW, ''],
 		[SEARCH, 'q=game'],
 		[NEW, 'category=games']
-	] as [ApiMethod, string][])('%s ?%s lists only the clean one', async (method, query) => {
-		const result = await run(method, parse(method, query), await setup(events), deps);
-		expect((result.body as { apps: { name: string }[] }).apps.map((a) => a.name)).toEqual([
-			'Clean'
+	] as [ApiMethod, string][])(
+		'%s ?%s lists the clean one, and stubs of covered ones for other apps to cover',
+		async (method, query) => {
+			const result = await run(method, parse(method, query), await setup(events), deps);
+			const apps = (result.body as { apps: App[] }).apps;
+			expect(summary(apps)).toEqual([
+				'Clean',
+				'covered: graphic-media',
+				'covered: porn',
+				'covered: sexual'
+			]);
+			// An author could not be checked: nobody is to keep this answer.
+			expect(result.incomplete).toBe(true);
+		}
+	);
+
+	it('a stub has nothing of the mini-app but its address, author, count and labels', async () => {
+		const result = await run(
+			BY_AUTHOR,
+			parse(BY_AUTHOR, `actor=${did('adult')}`),
+			await setup(events),
+			deps
+		);
+		expect((result.body as { apps: unknown[] }).apps).toEqual([
+			{
+				uri: tileAt('adult', '3aaa'),
+				cid: 'cid-adult-3aaa',
+				author: { did: did('adult'), handle: `${did('adult').slice(8, 14)}.test` },
+				installs: 0,
+				createdAt: '2026-11-01T00:00:00.000Z',
+				url: `https://apps.atmo.tools/app/${did('adult')}/3aaa`,
+				labels: ['porn'],
+				covered: true
+			}
 		]);
-		// An author could not be checked: nobody is to keep this answer.
-		expect(result.incomplete).toBe(true);
 	});
 
-	it.each(['hidden', 'adult', 'gone', 'private'])('lists nothing by a %s author', async (name) => {
+	it('getApp gives a covered one whole, with its labels, for an app whose reader chose to see it', async () => {
 		const index = await setup(events);
-		const result = await run(BY_AUTHOR, parse(BY_AUTHOR, `actor=${did(name)}`), index, deps);
-		expect(result.body).toEqual({ apps: [] });
-		await expect(
-			run(GET, parse(GET, `uri=${tileAt(name, '3aaa')}`), index, deps)
-		).rejects.toBeInstanceOf(NotFound);
+		const of = async (name: string, rkey = '3aaa') =>
+			((await run(GET, parse(GET, `uri=${tileAt(name, rkey)}`), index, deps)).body as { app: App })
+				.app;
+		expect(await of('adult')).toMatchObject({ name: 'Adult game', labels: ['porn'] });
+		expect(await of('graphic')).toMatchObject({ name: 'Graphic game', labels: ['graphic-media'] });
+		expect(await of('clean', '3aab')).toMatchObject({
+			name: 'Labelled itself',
+			labels: ['sexual']
+		});
+		expect(await of('clean')).not.toHaveProperty('labels');
 	});
 
-	it('a mini-app that labels itself is not in the API', async () => {
-		await expect(
-			run(GET, parse(GET, `uri=${tileAt('clean', '3aab')}`), await setup(events), deps)
-		).rejects.toBeInstanceOf(NotFound);
-	});
+	it.each(['hidden', 'spam', 'gone', 'private', 'removed'])(
+		'has nothing by a %s author',
+		async (name) => {
+			const index = await setup(events);
+			const result = await run(BY_AUTHOR, parse(BY_AUTHOR, `actor=${did(name)}`), index, deps);
+			expect(result.body).toEqual({ apps: [] });
+			await expect(
+				run(GET, parse(GET, `uri=${tileAt(name, '3aaa')}`), index, deps)
+			).rejects.toBeInstanceOf(NotFound);
+		}
+	);
 
 	it('an author who could not be checked is unavailable, not missing and not shown', async () => {
 		await expect(

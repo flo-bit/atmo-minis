@@ -77,7 +77,9 @@
 		<div class="flex flex-col items-start gap-4">
 			<h1 class="text-xl font-semibold">Mini-app by {byline}</h1>
 			<p class="text-base-600 dark:text-base-400">{data.warning}</p>
-			<Button variant="secondary" onclick={() => (shown = true)}>Show</Button>
+			{#if !data.locked}
+				<Button variant="secondary" onclick={() => (shown = true)}>Show</Button>
+			{/if}
 		</div>
 	{:else}
 		<header class="flex items-center gap-4">

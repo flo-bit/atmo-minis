@@ -4,8 +4,8 @@
 	"defs": {
 		"appView": {
 			"type": "object",
-			"description": "What a card needs of a mini-app. Its files are not listed: run it from its record.",
-			"required": ["uri", "name", "categories", "author", "installs", "url"],
+			"description": "What a card needs of a mini-app. Its files are not listed: run it from its record. With `labels`, a label covers it: cover it or leave it out by your reader's own settings, and never show its name, description or pictures before the reader chose to see it. In a list such an item is a stub (`covered`) without them; getApp gives all of it.",
+			"required": ["uri", "author", "installs", "url"],
 			"properties": {
 				"uri": {
 					"type": "string",
@@ -67,6 +67,19 @@
 					"type": "string",
 					"format": "uri",
 					"description": "Its page on apps.atmo.tools."
+				},
+				"labels": {
+					"type": "array",
+					"maxLength": 20,
+					"items": {
+						"type": "string",
+						"maxLength": 128
+					},
+					"description": "The labels that cover it, from its author's account or the record itself: porn, sexual, nudity, graphic-media, gore, !warn."
+				},
+				"covered": {
+					"type": "boolean",
+					"description": "A stub in a list: no name, description, categories or pictures. Ask getApp for them once the reader chose to see it."
 				}
 			}
 		},

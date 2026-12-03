@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { authorsOf, did, install, setup, tile, tileAt } from '../../../../test/index.js';
+import { authorsOf, did, install, setup, takedown, tile, tileAt } from '../../../../test/index.js';
 
 // The pages themselves: what a labelled, hidden or unchecked author's mini-app answers with.
 const state = vi.hoisted(() => ({
@@ -43,14 +43,26 @@ beforeEach(async () => {
 		hidden: { labels: ['!hide'] },
 		takendown: { labels: ['!takedown'] },
 		adult: { labels: ['porn'] },
+		graphic: { labels: ['graphic-media'] },
+		spam: { labels: ['spam'] },
 		gone: 'gone',
 		unknown: 'unknown',
 		private: { labels: ['!no-unauthenticated'] }
 	});
 	state.index = await setup([
-		...['clean', 'hidden', 'takendown', 'adult', 'gone', 'unknown', 'private'].map((name) =>
-			tile(name, '3aaa', `${name} game`)
-		),
+		...[
+			'clean',
+			'hidden',
+			'takendown',
+			'adult',
+			'graphic',
+			'spam',
+			'gone',
+			'unknown',
+			'private',
+			'removed'
+		].map((name) => tile(name, '3aaa', `${name} game`)),
+		takedown(did('removed')),
 		tile('clean', '3aab', 'Labels itself', { start: 'bafkreib', labels: ['nudity'] }),
 		tile('clean', '3aac', 'Hides itself', { start: 'bafkreic', labels: ['!hide'] }),
 		install('bob', '3baa', tileAt('clean', '3aaa'))
@@ -68,7 +80,7 @@ describe('a mini-app’s page', () => {
 		expect(data.installed).toBe(false);
 	});
 
-	it.each(['hidden', 'takendown', 'gone', 'private'])(
+	it.each(['hidden', 'takendown', 'gone', 'private', 'removed'])(
 		'is not found for a %s author',
 		async (name) => {
 			expect(await status(app(name))).toBe(404);
@@ -86,19 +98,34 @@ describe('a mini-app’s page', () => {
 	});
 
 	it.each([
-		['adult', '3aaa', 'Adult content'],
-		['clean', '3aab', 'Nudity']
+		['adult', '3aaa', 'Adult content', true],
+		['clean', '3aab', 'Nudity', true],
+		['graphic', '3aaa', 'Graphic media', false],
+		['spam', '3aaa', 'Spam', false]
 	])(
 		'covers a labelled one (%s/%s) and keeps it out of link previews',
-		async (name, rkey, warning) => {
+		async (name, rkey, warning, locked) => {
 			const data = await app(name, rkey);
 			expect(data.warning).toBe(warning);
+			expect(data.locked).toBe(locked);
 			expect(data.pageTitle).toBe('Mini-app');
 			expect(data.pageDescription).toBeUndefined();
 			expect(data.ogImage).toBeUndefined();
 			expect(data.noindex).toBe(true);
 		}
 	);
+
+	it('sends nothing of adult content to a reader who has it off, but its author sees their own', async () => {
+		const tileOf = async () =>
+			(await app('adult')).tile as { name: string; screenshots: unknown[]; icon?: string };
+		expect(await tileOf()).toMatchObject({ name: '', screenshots: [] });
+		expect((await tileOf()).icon).toBeUndefined();
+		expect((await app('graphic')).tile).toMatchObject({ name: 'graphic game' });
+		state.viewer = did('adult');
+		const own = await app('adult');
+		expect(own.locked).toBe(false);
+		expect(own.tile).toMatchObject({ name: 'adult game' });
+	});
 
 	it('shows a signed-in-only account to a signed-in reader, and their install', async () => {
 		state.viewer = did('bob');
@@ -129,7 +156,7 @@ describe('an author’s page', () => {
 		expect(tiles.map((t) => t.name)).toEqual(['clean game']);
 	});
 
-	it.each(['hidden', 'takendown', 'gone', 'private'])(
+	it.each(['hidden', 'takendown', 'gone', 'private', 'removed'])(
 		'is not found for a %s account',
 		async (name) => {
 			expect(await status(profile(name))).toBe(404);
@@ -140,10 +167,21 @@ describe('an author’s page', () => {
 		expect(await status(profile('unknown'))).toBe(503);
 	});
 
-	it('lists nothing of a labelled account, and says why', async () => {
+	it('lists nothing of an account whose label keeps it off lists, and says why', async () => {
 		const data = await profile('adult');
-		expect(data.warning).toBe('Adult content');
+		expect(data.unlisted).toBe('Adult content');
+		expect(data.covered).toBe(true);
 		expect(data.list).toEqual({ tiles: [] });
 		expect(data.noindex).toBe(true);
+	});
+
+	it('covers each mini-app of an account whose label covers it, and its picture', async () => {
+		const data = await profile('graphic');
+		expect(data.unlisted).toBeUndefined();
+		expect(data.covered).toBe(true);
+		const { tiles } = data.list as { tiles: { covered?: { reason: string }; name?: string }[] };
+		expect(tiles).toHaveLength(1);
+		expect(tiles[0].covered?.reason).toBe('Graphic media');
+		expect(tiles[0].name).toBeUndefined();
 	});
 });

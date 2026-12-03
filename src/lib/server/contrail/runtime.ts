@@ -1,12 +1,20 @@
 import { Contrail, getServingSourcePosition, MAX_NOTIFY_URIS } from '@atmo-dev/contrail';
 import { error } from '@sveltejs/kit';
 import { env } from 'cloudflare:workers';
-import config, { createAppIndexes } from '../../contrail.config.js';
+import config, { createAppIndexes, moderatorDids } from '../../contrail.config.js';
 
-const contrail = new Contrail(config);
+let contrail: Contrail | undefined;
 const initialized = new WeakMap<D1Database, Promise<void>>();
 
+/** Made on first use, when the Worker's variables can be read. */
+function made(): Contrail {
+	if (contrail) return contrail;
+	const moderators = moderatorDids((env as { MODERATOR_DIDS?: string }).MODERATOR_DIDS);
+	return (contrail = new Contrail({ ...config, moderation: { moderators, reports: false } }));
+}
+
 export async function initIndex(db: D1Database) {
+	const contrail = made();
 	let ready = initialized.get(db);
 	if (!ready) {
 		ready = (async () => {
