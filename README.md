@@ -342,7 +342,9 @@ removes the record.
 Kit's `PostComposerDialog` (`src/lib/components/PostButton.svelte`) with the mini-app's name and
 address, and its link card (name, description, picture). The post is written by this app's
 server (`postTile` in `src/lib/apps.remote.ts`, `src/lib/server/post.ts`), as an
-`app.bsky.feed.post` with an `app.bsky.embed.external` card; its picture is the first
+`app.bsky.feed.post` with an `app.bsky.embed.external` card that also carries the pointer mu
+writes on its own tile posts, `external.tile = { uri, cid }` (the mini-app record's at-URI by
+DID and its current CID), so mu and atmo.social play the mini-app in the post; its picture is the first
 screenshot's JPEG from Bluesky's image CDN (from that host only, no redirect followed, read up
 to 1,000,000 bytes), uploaded to the account, and left out if that fails. A card the author
 removed is not added back. Kit's composer sends no facets for the text it opened with until it

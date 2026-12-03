@@ -1,7 +1,7 @@
 import { error } from '@sveltejs/kit';
 import { isBlobRef } from '../publish/record.js';
 import { facetsFor, linkCard, type Facet } from '../post.js';
-import { POST } from '../site.js';
+import { POST, tileUri } from '../site.js';
 import type { TileDetail } from '../tile.js';
 import { verdict as judge, type Author, type Verdict } from '../moderation.js';
 import { needsSignIn } from './reauth.js';
@@ -86,6 +86,11 @@ export async function writePost(
 	if ([...new Intl.Segmenter().segment(input.text)].length > MAX_GRAPHEMES)
 		error(400, `A post is ${MAX_GRAPHEMES} characters at most.`);
 	const facets = facetsFor(input.text, input.facets);
+	const { did, rkey, cid } = found.tile;
+	// The pointer mu (and Kit's `parseTilePointer`) reads off the card to play the mini-app in
+	// place: a strongRef with the repo by DID. The app view leaves it out of its view; readers
+	// take it from the record.
+	const pointer = { uri: tileUri(did, rkey), ...(cid ? { cid } : {}) };
 	let thumb: unknown;
 	if (input.card) {
 		try {
@@ -105,7 +110,11 @@ export async function writePost(
 			? {
 					embed: {
 						$type: 'app.bsky.embed.external',
-						external: { ...linkCard(found.tile), ...(isBlobRef(thumb) ? { thumb } : {}) }
+						external: {
+							...linkCard(found.tile),
+							...(isBlobRef(thumb) ? { thumb } : {}),
+							tile: pointer
+						}
 					}
 				}
 			: {})

@@ -5,6 +5,7 @@ import { linkCard, postText } from '../post.js';
 import { detectFacets, facetsFor } from '../post.js';
 import { cardPicture, mayPost, writePost } from './post.js';
 import type { Repo } from './repo.js';
+import { parseTilePointer } from '@atmo-dev/kit/tiles-data';
 
 const CID = 'bafkreiepkcd7lc5sf5omduagi4war4yi5hg4k4jazghfewjt3mzf62arx4';
 const did = 'did:plc:aaaaaaaaaaaaaaaaaaaaaaaa';
@@ -77,6 +78,21 @@ describe('posting a mini-app', () => {
 					thumb: { $type: 'blob', ref: { $link: CID }, mimeType: 'image/jpeg' }
 				}
 			}
+		});
+	});
+
+	it('the card points at the mini-app record by DID and its CID, as mu and Kit read it', async () => {
+		const repo = account();
+		const recordCid = 'bafyreibvjvcv745gig4mvqs4hctx4zfkono4rjejm2ta6gtyzkqxfjeily';
+		await writePost(repo, input, { ...ok, tile: { ...tile, cid: recordCid } }, picture);
+		const { external } = repo.create.mock.calls[0][1].embed;
+		expect(external.tile).toEqual({ uri: `at://${did}/ing.dasl.masl/3aaa`, cid: recordCid });
+		expect(external.uri).toBe(link);
+		expect(parseTilePointer(external.tile)).toEqual({
+			uri: `at://${did}/ing.dasl.masl/3aaa`,
+			did,
+			rkey: '3aaa',
+			cid: recordCid
 		});
 	});
 
