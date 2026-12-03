@@ -143,7 +143,11 @@ export function buildManifest(input: {
 	});
 	const screenshots = pictures(input.screenshots, 'screenshot').map((shot, i) => {
 		const label = text((input.screenshots as Picture[])[i].label, 1000, 200);
-		return { src: shot.src, ...(shot.sizes ? { sizes: shot.sizes } : {}), ...(label ? { label } : {}) };
+		return {
+			src: shot.src,
+			...(shot.sizes ? { sizes: shot.sizes } : {}),
+			...(label ? { label } : {})
+		};
 	});
 
 	const categories = [

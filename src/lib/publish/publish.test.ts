@@ -144,9 +144,10 @@ describe('what is left out, and the limits', () => {
 			'These files are 25.7 MiB together. A mini-app can be 25.0 MiB at most.'
 		]);
 		expect(
-			selectFiles([file('index.html', 1), file('a.bin', MAX_TILE_BYTES - 1)].map((f) => f))
-				.problems
-		).toEqual(['a.bin is 25.0 MiB. A file can be 10.0 MiB at most: make it smaller or take it out.']);
+			selectFiles([file('index.html', 1), file('a.bin', MAX_TILE_BYTES - 1)].map((f) => f)).problems
+		).toEqual([
+			'a.bin is 25.0 MiB. A file can be 10.0 MiB at most: make it smaller or take it out.'
+		]);
 	});
 
 	it('refuses more than 256 files', () => {
@@ -177,7 +178,10 @@ describe('what is left out, and the limits', () => {
 });
 
 describe('the manifest, checked on the server', () => {
-	const blob = (size = 10, cid = 'bafkreiepkcd7lc5sf5omduagi4war4yi5hg4k4jazghfewjt3mzf62arx4') => ({
+	const blob = (
+		size = 10,
+		cid = 'bafkreiepkcd7lc5sf5omduagi4war4yi5hg4k4jazghfewjt3mzf62arx4'
+	) => ({
 		$type: 'blob',
 		ref: { $link: cid },
 		mimeType: 'application/octet-stream',
@@ -192,13 +196,18 @@ describe('the manifest, checked on the server', () => {
 
 	it('needs a name and a start page', () => {
 		refuses({ name: '  ' }, /name/);
-		refuses({ resources: { '/a.js': { src: blob(), 'content-type': 'text/javascript' } } }, /index\.html/);
+		refuses(
+			{ resources: { '/a.js': { src: blob(), 'content-type': 'text/javascript' } } },
+			/index\.html/
+		);
 		refuses({ resources: [] }, /no files/);
 	});
 
 	it('enforces the limits again, whatever the browser sent', () => {
 		refuses(
-			{ resources: resources({ '/big': { src: blob(MAX_FILE_BYTES + 1), 'content-type': 'a/b' } }) },
+			{
+				resources: resources({ '/big': { src: blob(MAX_FILE_BYTES + 1), 'content-type': 'a/b' } })
+			},
 			/10 MiB/
 		);
 		const parts = Object.fromEntries(
@@ -208,10 +217,26 @@ describe('the manifest, checked on the server', () => {
 	});
 
 	it('refuses anything that is not a blob reference, a path or a content type', () => {
-		refuses({ resources: resources({ '/x': { src: { ...blob(), ref: { $link: 'nope' } }, 'content-type': 'a/b' } }) }, /not uploaded/);
-		refuses({ resources: resources({ 'x.js': { src: blob(), 'content-type': 'a/b' } }) }, /Not a file path/);
-		refuses({ resources: resources({ '/a/../b': { src: blob(), 'content-type': 'a/b' } }) }, /Not a file path/);
-		refuses({ resources: resources({ '/x': { src: blob(), 'content-type': 'text/html\r\nx: y' } }) }, /content type/);
+		refuses(
+			{
+				resources: resources({
+					'/x': { src: { ...blob(), ref: { $link: 'nope' } }, 'content-type': 'a/b' }
+				})
+			},
+			/not uploaded/
+		);
+		refuses(
+			{ resources: resources({ 'x.js': { src: blob(), 'content-type': 'a/b' } }) },
+			/Not a file path/
+		);
+		refuses(
+			{ resources: resources({ '/a/../b': { src: blob(), 'content-type': 'a/b' } }) },
+			/Not a file path/
+		);
+		refuses(
+			{ resources: resources({ '/x': { src: blob(), 'content-type': 'text/html\r\nx: y' } }) },
+			/content type/
+		);
 		refuses({ icons: [{ src: '/missing.png' }] }, /icon is not among the files/);
 		refuses({ sizing: { width: 1.5 } }, /whole numbers/);
 		refuses({ sizing: { minWidth: 500, maxWidth: 400 } }, /minimum/);
@@ -238,7 +263,13 @@ describe('the manifest, checked on the server', () => {
 			mimeType: 'text/html'
 		});
 		expect(() => verifyUploaded('/', ours, blob(11))).toThrow(/something else/);
-		expect(() => verifyUploaded('/', { ...ours, cid: 'bafkreifzpy2ffc3gma7tntlsryqtj5zhaod6y4ra3poxnt2dpqm75oc6pa' }, blob())).toThrow(/something else/);
+		expect(() =>
+			verifyUploaded(
+				'/',
+				{ ...ours, cid: 'bafkreifzpy2ffc3gma7tntlsryqtj5zhaod6y4ra3poxnt2dpqm75oc6pa' },
+				blob()
+			)
+		).toThrow(/something else/);
 		expect(() => verifyUploaded('/', ours, null)).toThrow(/did not store/);
 	});
 });

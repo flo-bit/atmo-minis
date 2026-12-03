@@ -1,0 +1,170 @@
+import { error } from '@sveltejs/kit';
+import { command, query } from '$app/server';
+import { parseTilePointer } from '@atmo-dev/kit/tiles-data';
+import { createTID } from '@svelte-atproto/oauth/helper';
+import * as v from 'valibot';
+import {
+	PublishError,
+	buildManifest,
+	buildRecord,
+	isBlobRef,
+	type BlobRef
+} from './publish/record.js';
+import { index, notify } from './server/contrail/runtime.js';
+import { NotAvailable, setInstall } from './server/installs.js';
+import { MOCK_DID } from './server/mock.js';
+import { viewer, viewerDid } from './server/repo.js';
+import { getTile, listTiles } from './server/tiles.js';
+import { CID, RKEY, TILE, tileUri } from './site.js';
+
+const tile = v.pipe(
+	v.string(),
+	v.maxLength(600),
+	v.check((uri) => !!parseTilePointer(uri))
+);
+
+/**
+ * Installs or uninstalls a mini-app for the signed-in account (`server/installs.ts`). The
+ * account is the session's; nothing in the request names one.
+ */
+export const setInstalled = command(v.object({ uri: tile, on: v.boolean() }), async (input) => {
+	const repo = viewer();
+	try {
+		return await setInstall(repo, input.uri, input.on, async (did, rkey) => {
+			// The record as its author has it now, so that what is recorded is its current version.
+			if (did !== MOCK_DID) await notify(`at://${did}/${TILE}/${rkey}`);
+			const found = await getTile(await index(), did, rkey, { signedIn: true });
+			const action = found?.verdict.action;
+			return found && action !== 'hide' && action !== 'cover' ? { cid: found.tile.cid } : null;
+		});
+	} catch (cause) {
+		if (cause instanceof NotAvailable) error(404, 'This mini-app is not available.');
+		throw cause;
+	}
+});
+
+/** More of a list, for "Show more". The same rules as the page it continues. */
+export const moreTiles = query(
+	v.object({
+		sort: v.picklist(['popular', 'new']),
+		cursor: v.pipe(v.string(), v.maxLength(512)),
+		did: v.optional(v.pipe(v.string(), v.maxLength(300))),
+		search: v.optional(v.pipe(v.string(), v.maxLength(100))),
+		category: v.optional(v.pipe(v.string(), v.maxLength(32)))
+	}),
+	async (input) => {
+		return listTiles(await index(), { ...input, limit: 24, signedIn: !!viewerDid() });
+	}
+);
+
+function build<T>(make: () => T): T {
+	try {
+		return make();
+	} catch (cause) {
+		if (cause instanceof PublishError) error(400, cause.message);
+		throw cause;
+	}
+}
+
+async function mayPublish(repo: ReturnType<typeof viewer>) {
+	if (!(await repo.can('publish'))) error(403, 'Publishing needs your permission first.');
+}
+
+/**
+ * The files the account's mini-apps already consist of, by CID, with the reference its server
+ * gave for each: a file that is there is not sent again.
+ */
+export const existingBlobs = query(async () => {
+	const repo = viewer();
+	const blobs: Record<string, BlobRef> = {};
+	for (const record of await repo.list(TILE, 300)) {
+		const resources = (record.value.tile as { resources?: unknown } | undefined)?.resources;
+		if (!resources || typeof resources !== 'object') continue;
+		for (const entry of Object.values(resources as Record<string, { src?: unknown }>)) {
+			if (isBlobRef(entry?.src))
+				blobs[entry.src.ref.$link] = {
+					$type: 'blob',
+					ref: { $link: entry.src.ref.$link },
+					mimeType: entry.src.mimeType,
+					size: entry.src.size
+				};
+		}
+	}
+	return blobs;
+});
+
+const picture = v.object({
+	src: v.pipe(v.string(), v.maxLength(1024)),
+	sizes: v.optional(v.pipe(v.string(), v.maxLength(16))),
+	purpose: v.optional(v.pipe(v.string(), v.maxLength(40))),
+	label: v.optional(v.pipe(v.string(), v.maxLength(1000)))
+});
+const size = v.optional(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(16384)));
+const blobRef = v.object({
+	$type: v.literal('blob'),
+	ref: v.object({ $link: v.pipe(v.string(), v.regex(CID)) }),
+	mimeType: v.pipe(v.string(), v.maxLength(255)),
+	size: v.pipe(v.number(), v.integer(), v.minValue(0))
+});
+
+const manifestInput = v.object({
+	name: v.pipe(v.string(), v.maxLength(1000)),
+	short_name: v.optional(v.pipe(v.string(), v.maxLength(400))),
+	description: v.optional(v.pipe(v.string(), v.maxLength(3000))),
+	categories: v.optional(v.pipe(v.array(v.pipe(v.string(), v.maxLength(64))), v.maxLength(8))),
+	icons: v.optional(v.pipe(v.array(picture), v.maxLength(8))),
+	screenshots: v.optional(v.pipe(v.array(picture), v.maxLength(8))),
+	sizing: v.optional(
+		v.object({
+			width: size,
+			height: size,
+			minWidth: size,
+			minHeight: size,
+			maxWidth: size,
+			maxHeight: size
+		})
+	),
+	background_color: v.optional(v.pipe(v.string(), v.maxLength(16))),
+	theme_color: v.optional(v.pipe(v.string(), v.maxLength(16))),
+	resources: v.record(
+		v.pipe(v.string(), v.maxLength(1024)),
+		v.object({ src: blobRef, 'content-type': v.pipe(v.string(), v.maxLength(127)) })
+	)
+});
+
+/**
+ * Writes the mini-app's record to the signed-in account: a new one, or with `rkey` the one
+ * there already, whose address (and so every install of it) stays the same.
+ */
+export const publishTile = command(
+	v.object({ rkey: v.optional(v.pipe(v.string(), v.regex(RKEY))), manifest: manifestInput }),
+	async (input) => {
+		const repo = viewer();
+		await mayPublish(repo);
+		const manifest = build(() => buildManifest(input.manifest));
+		const before = input.rkey ? await repo.get(TILE, input.rkey) : undefined;
+		if (input.rkey && !before) error(404, 'Mini-app not found');
+		const rkey = input.rkey ?? createTID();
+		// A change keeps the date it was first published: saving again does not make it new.
+		const first = Date.parse(String(before?.value.createdAt ?? ''));
+		const record = await buildRecord(
+			manifest,
+			Number.isFinite(first) ? new Date(first) : undefined
+		);
+		const written = await repo.put(TILE, rkey, record);
+		await repo.changed([written.uri]);
+		return { uri: written.uri, did: repo.did, rkey };
+	}
+);
+
+/** Deletes one of the signed-in account's own mini-apps. Installs of it lead nowhere after. */
+export const deleteTile = command(
+	v.object({ rkey: v.pipe(v.string(), v.regex(RKEY)) }),
+	async (input) => {
+		const repo = viewer();
+		await mayPublish(repo);
+		if (!(await repo.get(TILE, input.rkey))) error(404, 'Mini-app not found');
+		await repo.remove(TILE, input.rkey);
+		await repo.changed([tileUri(repo.did, input.rkey)]);
+	}
+);
