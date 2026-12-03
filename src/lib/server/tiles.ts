@@ -77,12 +77,16 @@ function cursorAfter(row: Row, options: ListOptions): string {
 	return b64(JSON.stringify({ t, u: row.uri, k: 'time' }));
 }
 
-/** FTS5 takes a query language; a reader's words are matched as words, each as a prefix. */
+/**
+ * FTS5 takes a query language; a reader's words are matched as words, each as a prefix. A word
+ * of one letter is left out: as a prefix it matches nearly every word in the index, and reading
+ * them all is the most expensive search there is.
+ */
 export function searchQuery(input: string): string | undefined {
 	const words = input
 		.normalize('NFKC')
 		.split(/[^\p{L}\p{N}]+/u)
-		.filter(Boolean)
+		.filter((word) => Array.from(word).length > 1)
 		.slice(0, 6)
 		.map((word) => `"${word.slice(0, 32)}"*`);
 	return words.length ? words.join(' ') : undefined;
@@ -189,8 +193,11 @@ export async function getTile(
 	return { tile, author, labels, verdict: verdict(author, labels, { signedIn: deps.signedIn }) };
 }
 
-/** Categories in use by at least two authors, most used first. */
-export async function listCategories({ db }: Index, limit = 10): Promise<string[]> {
+/** The categories listed mini-apps have, with how many authors use each, most used first. */
+export async function listCategories(
+	{ db }: Index,
+	limit = 100
+): Promise<{ name: string; authors: number }[]> {
 	const where = listed();
 	// Authors are counted, so a mini-app published twice changes nothing: the comparison that
 	// finds those (the first condition, and by far the most expensive) is left out.
@@ -214,10 +221,9 @@ export async function listCategories({ db }: Index, limit = 10): Promise<string[
 		authors.set(name, (authors.get(name) ?? new Set()).add(row.did));
 	}
 	return [...authors]
-		.filter(([, dids]) => dids.size >= 2)
 		.sort((a, b) => b[1].size - a[1].size || (a[0] < b[0] ? -1 : 1))
 		.slice(0, limit)
-		.map(([name]) => name);
+		.map(([name, dids]) => ({ name, authors: dids.size }));
 }
 
 /** The install records an account has for mini-apps, newest first: its library. */

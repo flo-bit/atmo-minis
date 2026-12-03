@@ -4,6 +4,12 @@
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
+	// A category reached from a mini-app's page may be one too rare for the filter: shown while on.
+	let chips = $derived(
+		data.category && !data.categories.shown.includes(data.category)
+			? [...data.categories.shown, data.category]
+			: data.categories.shown
+	);
 
 	const href = (category: string) => {
 		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- made and used here
@@ -31,9 +37,9 @@
 		<Button type="submit">Search</Button>
 	</form>
 
-	{#if data.categories.length}
+	{#if chips.length}
 		<ul class="flex flex-wrap gap-2" aria-label="Categories">
-			{#each data.categories as name (name)}
+			{#each chips as name (name)}
 				{@const on = name === data.category}
 				<li>
 					<a

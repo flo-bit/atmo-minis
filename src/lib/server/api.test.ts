@@ -150,6 +150,28 @@ describe('answers', () => {
 		expect((await list(SEARCH, 'q=glid')).apps.map((a) => a.name)).toEqual(['Glider']);
 	});
 
+	it('lists nothing for a category nobody uses, without a query for it', async () => {
+		const index = await setup(events);
+		const queries: unknown[] = [];
+		const watched = {
+			...index,
+			contrail: {
+				query: (...args: Parameters<typeof index.contrail.query>) => {
+					queries.push(args[1]);
+					return index.contrail.query(...args);
+				}
+			}
+		};
+		const categories = async () => ({ shown: [], all: ['games', 'utilities'] });
+		const ask = (query: string) =>
+			run(NEW, parse(NEW, query), watched as never, { authors, categories });
+		expect(await ask('category=zzzz')).toEqual({ body: { apps: [] } });
+		expect(queries).toHaveLength(0);
+		const found = (await ask('category=Utilities')).body as { apps: { name: string }[] };
+		expect(found.apps.map((a) => a.name)).toEqual(['Tool']);
+		expect(queries).toHaveLength(1);
+	});
+
 	it('pages with cursors that the next request accepts', async () => {
 		const first = await list(POPULAR, 'limit=2');
 		expect(first.apps.map((a) => a.name)).toEqual(['Glider', 'Paper Aces']);

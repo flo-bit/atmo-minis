@@ -11,7 +11,7 @@ import {
 } from '#lib/server/api.js';
 import { index } from '#lib/server/contrail/runtime.js';
 import { limitKey } from '#lib/server/limit-key.js';
-import { env } from 'cloudflare:workers';
+import { overLimit } from '#lib/server/rate-limit.js';
 import type { RequestHandler } from './$types';
 
 // The public read API. GET only, for any origin, the same for everyone: no cookies are read
@@ -61,16 +61,7 @@ const edgeCache = () =>
  * Requests a client address may make a minute (`API_LIMIT` in `wrangler.jsonc`), counted
  * before the cache. Without the binding (tests, Vite dev) there is no limit.
  */
-async function limited(address: string) {
-	const limiter = (env as Partial<Cloudflare.Env>).API_LIMIT;
-	if (!limiter) return false;
-	try {
-		return !(await limiter.limit({ key: limitKey(address) })).success;
-	} catch {
-		// A limiter that fails does not take the API down.
-		return false;
-	}
-}
+const limited = (address: string) => overLimit('API_LIMIT', limitKey(address));
 
 export const GET: RequestHandler = async ({ params, url, getClientAddress }) => {
 	const method = params.path;

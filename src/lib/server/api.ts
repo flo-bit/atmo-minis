@@ -2,6 +2,7 @@ import { parseTilePointer } from '@atmo-dev/kit/tiles-data';
 import { DID, SITE_URL, tilePath } from '../site.js';
 import { category as cleanCategory } from '../tile.js';
 import type { ApiMethod } from './api-methods.js';
+import { usedCategory, type Categories } from './categories.js';
 import { getTile, listTiles, type Deps, type Index, type Listed } from './tiles.js';
 
 // The public read API, for apps that want to show mini-apps without an index of their own
@@ -178,7 +179,7 @@ export async function run(
 	method: ApiMethod,
 	params: Params,
 	index: Index,
-	deps: Deps = {}
+	deps: Deps & { categories?: (at: Index) => Promise<Categories> } = {}
 ): Promise<ApiResult> {
 	if (method === 'tools.atmo.apps.getApp') {
 		const pointer = parseTilePointer(params.uri)!;
@@ -192,6 +193,9 @@ export async function run(
 		const { authorView } = await import('./tiles.js');
 		return { body: { app: appView({ ...tile, author: authorView(author) }) } };
 	}
+	// A category nobody uses lists nothing, without a query (`usedCategory`).
+	if (params.category && !(await usedCategory(index, params.category, deps.categories)))
+		return { body: { apps: [] } };
 	const { tiles, cursor, incomplete } = await listTiles(
 		index,
 		{

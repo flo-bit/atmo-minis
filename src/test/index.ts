@@ -1,6 +1,6 @@
 import { Contrail, createIngestEvent, ingestRecords, recordTimeUs } from '@atmo-dev/contrail';
 import { createSqliteDatabase } from '@atmo-dev/contrail/sqlite';
-import config from '../lib/contrail.config.js';
+import config, { createAppIndexes } from '../lib/contrail.config.js';
 import type { Author } from '../lib/moderation.js';
 import { INSTALL, TILE } from '../lib/site.js';
 
@@ -84,6 +84,7 @@ export async function setup(events: ReturnType<typeof event>[] = []) {
 	const db = createSqliteDatabase(':memory:');
 	const contrail = new Contrail({ ...config, db });
 	await contrail.init();
+	await createAppIndexes(db);
 	if (events.length) await ingestRecords(db, events, contrail.config);
 	return { db, contrail, add: (more: typeof events) => ingestRecords(db, more, contrail.config) };
 }

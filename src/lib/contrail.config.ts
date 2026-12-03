@@ -34,8 +34,26 @@ export function pointsAtTile(record: Json): boolean {
 	return typeof uri === 'string' && TILE_URI.test(uri);
 }
 
+const NAME = `'$.tile.name'`;
 const START = `'$.tile.resources."/".src.ref."$link"'`;
 const marks = (count: number) => Array.from({ length: count }, () => '?').join(', ');
+
+/**
+ * Indexes of the app's own, made after Contrail's schema (`createAppIndexes`). The first one is
+ * what makes collapsing republished mini-apps cheap: without it, every row of a list compares
+ * itself with every other row of its account, and an account with a thousand records costs a
+ * list hundreds of thousands of rows read. The expressions must stay exactly those `listed()`
+ * compares, or SQLite does not use the index.
+ */
+export const APP_INDEXES = [
+	`CREATE INDEX IF NOT EXISTS idx_tile_dedupe ON ${recordsTableName('tile')}
+		(did, json_extract(record, ${NAME}), json_extract(record, ${START}), rkey)`
+];
+
+type Runner = { prepare(sql: string): { run(): Promise<unknown> } };
+export async function createAppIndexes(db: Runner) {
+	for (const sql of APP_INDEXES) await db.prepare(sql).run();
+}
 
 /**
  * What every list leaves out, as conditions on `r`: the operator's lists, and all but the
@@ -48,7 +66,7 @@ export function listed(): { conditions: string[]; params: string[] } {
 	const conditions = [
 		`NOT EXISTS (SELECT 1 FROM ${table} n
 			WHERE n.did = r.did AND n.rkey > r.rkey
-			AND json_extract(n.record, '$.tile.name') = json_extract(r.record, '$.tile.name')
+			AND json_extract(n.record, ${NAME}) = json_extract(r.record, ${NAME})
 			AND json_extract(n.record, ${START}) = json_extract(r.record, ${START})
 			AND ${visibleRecordSql('n')})`
 	];

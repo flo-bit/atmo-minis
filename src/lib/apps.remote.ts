@@ -1,5 +1,5 @@
 import { error } from '@sveltejs/kit';
-import { command, query } from '$app/server';
+import { command, getRequestEvent, query } from '$app/server';
 import { parseTilePointer } from '@atmo-dev/kit/tiles-data';
 import { createTID } from '@svelte-atproto/oauth/helper';
 import * as v from 'valibot';
@@ -13,8 +13,9 @@ import {
 import { index, notify } from './server/contrail/runtime.js';
 import { NotAvailable, setInstall } from './server/installs.js';
 import { MOCK_DID } from './server/mock.js';
+import { moreTiles as more } from './server/more.js';
 import { viewer, viewerDid } from './server/repo.js';
-import { getTile, listTiles } from './server/tiles.js';
+import { getTile } from './server/tiles.js';
 import { CID, RKEY, TILE, tileUri } from './site.js';
 
 const tile = v.pipe(
@@ -52,9 +53,11 @@ export const moreTiles = query(
 		search: v.optional(v.pipe(v.string(), v.maxLength(100))),
 		category: v.optional(v.pipe(v.string(), v.maxLength(32)))
 	}),
-	async (input) => {
-		return listTiles(await index(), { ...input, limit: 24, signedIn: !!viewerDid() });
-	}
+	async (input) =>
+		more(await index(), input, {
+			address: getRequestEvent().getClientAddress(),
+			signedIn: !!viewerDid()
+		})
 );
 
 function build<T>(make: () => T): T {

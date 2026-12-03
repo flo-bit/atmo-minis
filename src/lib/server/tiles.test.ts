@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { authorsOf, did, install, setup, tile, tileAt, CID_B } from '../../test/index.js';
+import { listed } from '../contrail.config.js';
 import { getTile, library, listCategories, listTiles, searchQuery } from './tiles.js';
 
 const names = (tiles: { name: string }[]) => tiles.map((t) => t.name);
@@ -73,6 +74,21 @@ describe('install counts', () => {
 });
 
 describe('the same mini-app published several times', () => {
+	it('is found from an index, not by comparing every record of an account with every other', async () => {
+		// Without it one account with a thousand records costs a list a million rows read.
+		const index = await setup([tile('alice', '3aaa', 'Game')]);
+		const where = listed();
+		const plan = await index.db
+			.prepare(
+				`EXPLAIN QUERY PLAN SELECT r.uri FROM records_tile r WHERE ${where.conditions.join(' AND ')}`
+			)
+			.bind(...where.params)
+			.all<{ detail: string }>();
+		expect(plan.results.map((row) => row.detail).join('\n')).toMatch(
+			/SEARCH n USING (COVERING )?INDEX idx_tile_dedupe \(did=\? AND <expr>=\? AND <expr>=\? AND rkey>\?\)/
+		);
+	});
+
 	it('is listed once, as its newest record', async () => {
 		const index = await setup([
 			tile('alice', '3aaa', 'Game', { day: 1 }),
@@ -307,8 +323,14 @@ describe('search and categories', () => {
 	});
 
 	it('quotes every word, so that nothing a reader types is query syntax', () => {
-		expect(searchQuery('paper AND "aces" NOT x*')).toBe('"paper"* "AND"* "aces"* "NOT"* "x"*');
+		expect(searchQuery('paper AND "aces" NOT xy*')).toBe('"paper"* "AND"* "aces"* "NOT"* "xy"*');
 		expect(searchQuery(' - ')).toBeUndefined();
+	});
+
+	it('leaves out words of one letter, which as a prefix would match nearly every word', () => {
+		expect(searchQuery('a game')).toBe('"game"*');
+		expect(searchQuery('ü 2 x')).toBeUndefined();
+		expect(searchQuery('猫の')).toBe('"猫の"*');
 	});
 
 	it('filters by category and lists the ones two authors or more use, spellings as one', async () => {
@@ -318,7 +340,10 @@ describe('search and categories', () => {
 			tile('bob', '3baa', 'Three', { start: 'bafkreic', extra: { categories: ['Games'] } }),
 			tile('bob', '3bab', 'Tool', { start: 'bafkreid', extra: { categories: ['Utilities'] } })
 		]);
-		expect(await listCategories(index)).toEqual(['games']);
+		expect(await listCategories(index)).toEqual([
+			{ name: 'games', authors: 2 },
+			{ name: 'utilities', authors: 1 }
+		]);
 		const find = async (category: string) =>
 			names((await listTiles(index, { sort: 'new', limit: 10, category }, { authors })).tiles);
 		expect(await find('utilities')).toEqual(['Tool']);

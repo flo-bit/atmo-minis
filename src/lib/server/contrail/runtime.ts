@@ -1,7 +1,7 @@
 import { Contrail, getServingSourcePosition, MAX_NOTIFY_URIS } from '@atmo-dev/contrail';
 import { error } from '@sveltejs/kit';
 import { env } from 'cloudflare:workers';
-import config from '../../contrail.config.js';
+import config, { createAppIndexes } from '../../contrail.config.js';
 
 const contrail = new Contrail(config);
 const initialized = new WeakMap<D1Database, Promise<void>>();
@@ -9,7 +9,10 @@ const initialized = new WeakMap<D1Database, Promise<void>>();
 export async function initIndex(db: D1Database) {
 	let ready = initialized.get(db);
 	if (!ready) {
-		ready = contrail.init(db).catch((cause) => {
+		ready = (async () => {
+			await contrail.init(db);
+			await createAppIndexes(db);
+		})().catch((cause) => {
 			initialized.delete(db);
 			throw cause;
 		});
