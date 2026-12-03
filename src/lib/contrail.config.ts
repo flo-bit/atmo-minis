@@ -11,11 +11,16 @@ const TILE_URI =
  * here, within a minute and without a deploy (README, "Taking something down"). From
  * `MODERATOR_DIDS`, comma-separated; empty, nobody can.
  */
-export function moderatorDids(value: string | undefined): string[] {
+export function moderatorDids(
+	value: string | undefined,
+	log: Pick<Console, 'error'> = console
+): string[] {
 	const dids = [...new Set((value ?? '').split(/[\s,]+/).filter(Boolean))];
-	const bad = dids.find((did) => !/^did:(?:plc:[a-z2-7]{24}|web:[a-z0-9.-]{1,253})$/.test(did));
-	if (bad) throw new TypeError(`MODERATOR_DIDS: not a did:plc or did:web: ${bad}`);
-	return dids;
+	// A typo must not take the whole Worker down: it is said, and left out.
+	const valid = /^did:(?:plc:[a-z2-7]{24}|web:[a-z0-9.-]{1,253})$/;
+	for (const bad of dids.filter((did) => !valid.test(did)))
+		log.error(`[index] MODERATOR_DIDS: not a did:plc or did:web, left out: ${bad}`);
+	return dids.filter((did) => valid.test(did));
 }
 
 /** The operator's own list, in code: accounts whose mini-apps are never stored or shown. */
