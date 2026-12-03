@@ -312,9 +312,7 @@
 					"content-type": "text/javascript"
 				}
 			},
-			"categories": [
-				"game"
-			],
+			"categories": ["game"],
 			"description": "Fill in the sudoku grid so every row, column and box holds 1 to 9 once.",
 			"screenshots": [
 				{
