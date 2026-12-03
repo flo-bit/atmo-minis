@@ -1,7 +1,10 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { readerChoices } from './server/choices.js';
 import {
 	DEFAULT_CHOICES,
+	HIDE_LABELS,
+	LABELS,
 	choicesKey,
 	extractSelfLabels,
 	verdict,
@@ -96,18 +99,54 @@ describe('verdict', () => {
 
 	it('spam, impersonation, scams and the like: never on a list or in the API, whatever a reader chose', () => {
 		const anything: LabelChoices = { adultContent: true, labels: { spam: 'ignore' } };
-		for (const label of [
-			'spam',
-			'impersonation',
-			'scam',
-			'misleading',
-			'security',
-			'unsafe-link'
-		]) {
+		for (const label of ['spam', 'impersonation', 'misleading', 'inauthentic']) {
 			expect(list([label], [], anything), label).toEqual({ action: 'hide' });
 			expect(list([], [label]), label).toEqual({ action: 'hide' });
 			expect(api([label]), label).toEqual({ action: 'hide' });
 			expect(page([label]), label).toMatchObject({ action: 'warn', override: true });
+		}
+		// Code not to run: its own page has no Show either, and so no Install.
+		for (const label of ['scam', 'security', 'unsafe-link', 'illicit', 'threat', 'extremist']) {
+			expect(list([label], [], anything), label).toEqual({ action: 'hide' });
+			expect(api([label]), label).toEqual({ action: 'hide' });
+			expect(page([label], [], anything), label).toMatchObject({ action: 'warn', override: false });
+		}
+	});
+
+	it('the rest of Bluesky’s moderation labels, with its defaults', () => {
+		for (const label of ['intolerant', 'misinformation', 'rumor'])
+			expect(list([label]), label).toMatchObject({ action: 'warn', override: true });
+		for (const label of ['rude', 'engagement-farming']) {
+			expect(list([label]), label).toEqual({ action: 'hide' });
+			expect(page([label]), label).toMatchObject({ action: 'warn', override: true });
+			expect(api([label]), label).toMatchObject({ action: 'warn', labels: [label] });
+		}
+		for (const label of ['self-harm', 'sensitive', 'sexual-figurative']) {
+			expect(list([label]), label).toEqual({ action: 'hide' });
+			expect(page([label]), label).toMatchObject({ action: 'warn', override: false });
+		}
+		const adult: LabelChoices = { adultContent: true, labels: {} };
+		expect(list(['sexual-figurative'], [], adult)).toEqual({ action: 'allow' });
+		expect(list(['self-harm'], [], adult)).toMatchObject({ action: 'warn', override: true });
+	});
+
+	it('handles every label Bluesky’s moderation service gives, as its own record defines them', () => {
+		const service = JSON.parse(
+			readFileSync(new URL('./fixtures/bluesky-moderation-labeler.json', import.meta.url), 'utf8')
+		) as {
+			labelValues: string[];
+			labelValueDefinitions: { identifier: string; defaultSetting: string; adultOnly?: boolean }[];
+		};
+		for (const value of service.labelValues)
+			expect(Object.hasOwn(LABELS, value) || HIDE_LABELS.has(value), value).toBe(true);
+		const choice = (setting: string) => (setting === 'show' ? 'ignore' : setting);
+		for (const definition of service.labelValueDefinitions) {
+			const rule = LABELS[definition.identifier];
+			expect(rule, definition.identifier).toBeDefined();
+			expect(!!rule.adult, definition.identifier).toBe(!!definition.adultOnly);
+			// Here only ever stricter: a store's labels leave out what Bluesky would only cover.
+			if (rule.store) expect(rule.choice, definition.identifier).toBe('hide');
+			else expect(rule.choice, definition.identifier).toBe(choice(definition.defaultSetting));
 		}
 	});
 

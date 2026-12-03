@@ -1,0 +1,176 @@
+{
+	"_source": "app.bsky.labeler.getServices?dids=did:plc:ar7c4by46qjdydhdevvrndac&detailed=true, read 2026-12-03; locales trimmed to the English name",
+	"did": "did:plc:ar7c4by46qjdydhdevvrndac",
+	"labelValues": [
+		"!hide",
+		"!warn",
+		"porn",
+		"sexual",
+		"nudity",
+		"sexual-figurative",
+		"graphic-media",
+		"self-harm",
+		"sensitive",
+		"extremist",
+		"intolerant",
+		"threat",
+		"rude",
+		"illicit",
+		"security",
+		"unsafe-link",
+		"impersonation",
+		"misinformation",
+		"scam",
+		"engagement-farming",
+		"spam",
+		"rumor",
+		"misleading",
+		"inauthentic"
+	],
+	"labelValueDefinitions": [
+		{
+			"identifier": "spam",
+			"severity": "inform",
+			"blurs": "content",
+			"defaultSetting": "hide",
+			"adultOnly": false,
+			"name": "Spam"
+		},
+		{
+			"identifier": "impersonation",
+			"severity": "inform",
+			"blurs": "none",
+			"defaultSetting": "hide",
+			"adultOnly": false,
+			"name": "Impersonation"
+		},
+		{
+			"identifier": "scam",
+			"severity": "alert",
+			"blurs": "content",
+			"defaultSetting": "hide",
+			"adultOnly": false,
+			"name": "Scam"
+		},
+		{
+			"identifier": "intolerant",
+			"severity": "alert",
+			"blurs": "content",
+			"defaultSetting": "warn",
+			"adultOnly": false,
+			"name": "Intolerance"
+		},
+		{
+			"identifier": "self-harm",
+			"severity": "alert",
+			"blurs": "content",
+			"defaultSetting": "warn",
+			"adultOnly": true,
+			"name": "Self-Harm"
+		},
+		{
+			"identifier": "security",
+			"severity": "alert",
+			"blurs": "content",
+			"defaultSetting": "hide",
+			"adultOnly": false,
+			"name": "Security Concerns"
+		},
+		{
+			"identifier": "misleading",
+			"severity": "alert",
+			"blurs": "content",
+			"defaultSetting": "warn",
+			"adultOnly": false,
+			"name": "Misleading"
+		},
+		{
+			"identifier": "threat",
+			"severity": "inform",
+			"blurs": "content",
+			"defaultSetting": "hide",
+			"adultOnly": true,
+			"name": "Threats"
+		},
+		{
+			"identifier": "unsafe-link",
+			"severity": "alert",
+			"blurs": "content",
+			"defaultSetting": "hide",
+			"adultOnly": false,
+			"name": "Unsafe link"
+		},
+		{
+			"identifier": "illicit",
+			"severity": "alert",
+			"blurs": "content",
+			"defaultSetting": "hide",
+			"adultOnly": false,
+			"name": "Illicit"
+		},
+		{
+			"identifier": "misinformation",
+			"severity": "inform",
+			"blurs": "content",
+			"defaultSetting": "warn",
+			"adultOnly": false,
+			"name": "Misinformation"
+		},
+		{
+			"identifier": "rumor",
+			"severity": "inform",
+			"blurs": "none",
+			"defaultSetting": "warn",
+			"adultOnly": false,
+			"name": "Unconfirmed"
+		},
+		{
+			"identifier": "rude",
+			"severity": "inform",
+			"blurs": "content",
+			"defaultSetting": "hide",
+			"adultOnly": false,
+			"name": "Rude"
+		},
+		{
+			"identifier": "extremist",
+			"severity": "alert",
+			"blurs": "content",
+			"defaultSetting": "hide",
+			"adultOnly": true,
+			"name": "Extremist"
+		},
+		{
+			"identifier": "sensitive",
+			"severity": "alert",
+			"blurs": "content",
+			"defaultSetting": "warn",
+			"adultOnly": true,
+			"name": "Sensitive"
+		},
+		{
+			"identifier": "engagement-farming",
+			"severity": "alert",
+			"blurs": "content",
+			"defaultSetting": "hide",
+			"adultOnly": false,
+			"name": "Engagement Farming"
+		},
+		{
+			"identifier": "inauthentic",
+			"severity": "alert",
+			"blurs": "content",
+			"defaultSetting": "hide",
+			"adultOnly": false,
+			"name": "Inauthentic Account"
+		},
+		{
+			"identifier": "sexual-figurative",
+			"severity": "none",
+			"blurs": "media",
+			"defaultSetting": "show",
+			"adultOnly": true,
+			"name": "Sexually Suggestive (Cartoon)"
+		}
+	]
+}

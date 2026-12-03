@@ -46,6 +46,7 @@ beforeEach(async () => {
 		graphic: { labels: ['graphic-media'] },
 		warned: { labels: ['!warn'] },
 		spam: { labels: ['spam'] },
+		scam: { labels: ['scam'] },
 		gone: 'gone',
 		unknown: 'unknown',
 		private: { labels: ['!no-unauthenticated'] }
@@ -59,6 +60,7 @@ beforeEach(async () => {
 			'graphic',
 			'warned',
 			'spam',
+			'scam',
 			'gone',
 			'unknown',
 			'private',
@@ -104,7 +106,8 @@ describe('a mini-app’s page', () => {
 		['clean', '3aab', 'Nudity', true],
 		['graphic', '3aaa', 'Graphic media', true],
 		['warned', '3aaa', 'Content warning', false],
-		['spam', '3aaa', 'Spam', false]
+		['spam', '3aaa', 'Spam', false],
+		['scam', '3aaa', 'Scam', true]
 	])(
 		'covers a labelled one (%s/%s) and keeps it out of link previews',
 		async (name, rkey, warning, locked) => {

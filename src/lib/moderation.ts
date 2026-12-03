@@ -3,7 +3,7 @@
 // carries itself. The rule that matters most: nothing of a mini-app is shown, and it does not
 // run, until its author's labels are known. A lookup that failed is not an empty list of labels.
 
-const HIDE_LABELS = new Set(['!takedown', '!hide', '!suspend', 'dmca-violation', 'doxxing']);
+export const HIDE_LABELS = new Set(['!takedown', '!hide', '!suspend', 'dmca-violation', 'doxxing']);
 
 /** What a reader chose for a label, in Bluesky's words: show it, cover it, or leave it out. */
 export type Choice = 'ignore' | 'warn' | 'hide';
@@ -19,30 +19,46 @@ type LabelRule = {
 	fixed?: true;
 	/** Not up to the reader: for a store whose items are code, never on a list or in the API. */
 	store?: true;
+	/** Its own page stays covered too, with no Show (and so no Install): code not to run. */
+	lock?: true;
 	/** The label a reader's choice is made for, where this is an older name of it. */
 	as?: string;
 };
 
 /**
  * The labels that cover or leave out a mini-app, from its account or the record, with
- * Bluesky's defaults. Any other label changes nothing: there is no allowlist.
+ * Bluesky's defaults (its moderation service's own record: `fixtures/bluesky-moderation-labeler.json`,
+ * checked by a test). Any other label changes nothing: there is no allowlist.
  */
-const LABELS: Record<string, LabelRule> = {
+export const LABELS: Record<string, LabelRule> = {
 	porn: { reason: 'Adult content', adult: true, choice: 'hide' },
 	sexual: { reason: 'Suggestive content', adult: true, choice: 'warn' },
+	// Stricter than Bluesky, by decision: Bluesky counts nudity as not adult and shows it.
 	nudity: { reason: 'Nudity', adult: true, choice: 'ignore' },
 	'graphic-media': { reason: 'Graphic media', adult: true, choice: 'warn' },
 	gore: { reason: 'Graphic media', adult: true, choice: 'warn', as: 'graphic-media' },
 	'!warn': { reason: 'Content warning', choice: 'warn', fixed: true },
-	// Bluesky's moderation service puts these on accounts and records. A mini-app is code that
-	// runs: whatever a reader chose, they keep it off every list.
+	// From Bluesky's moderation service, with its defaults.
+	'sexual-figurative': { reason: 'Suggestive (cartoon)', adult: true, choice: 'ignore' },
+	'self-harm': { reason: 'Self-harm', adult: true, choice: 'warn' },
+	sensitive: { reason: 'Sensitive', adult: true, choice: 'warn' },
+	intolerant: { reason: 'Intolerance', choice: 'warn' },
+	misinformation: { reason: 'Misinformation', choice: 'warn' },
+	rumor: { reason: 'Unconfirmed', choice: 'warn' },
+	rude: { reason: 'Rude', choice: 'hide' },
+	'engagement-farming': { reason: 'Engagement farming', choice: 'hide' },
+	// Also Bluesky's, and stricter here: a mini-app is code that runs. Whatever a reader chose,
+	// these keep it off every list and out of the API; the worst also off its own page.
 	spam: { reason: 'Spam', choice: 'hide', store: true },
 	impersonation: { reason: 'Impersonation', choice: 'hide', store: true },
-	scam: { reason: 'Scam', choice: 'hide', store: true },
 	misleading: { reason: 'Misleading', choice: 'hide', store: true },
-	security: { reason: 'Security concerns', choice: 'hide', store: true },
-	'unsafe-link': { reason: 'Unsafe link', choice: 'hide', store: true },
-	inauthentic: { reason: 'Inauthentic account', choice: 'hide', store: true }
+	inauthentic: { reason: 'Inauthentic account', choice: 'hide', store: true },
+	scam: { reason: 'Scam', choice: 'hide', store: true, lock: true },
+	security: { reason: 'Security concerns', choice: 'hide', store: true, lock: true },
+	'unsafe-link': { reason: 'Unsafe link', choice: 'hide', store: true, lock: true },
+	illicit: { reason: 'Illicit', choice: 'hide', store: true, lock: true },
+	threat: { reason: 'Threats', adult: true, choice: 'hide', store: true, lock: true },
+	extremist: { reason: 'Extremist', adult: true, choice: 'hide', store: true, lock: true }
 };
 
 /** A reader's label settings, as Bluesky keeps them (`adultContentPref`, `contentLabelPref`). */
@@ -53,10 +69,10 @@ export type LabelChoices = {
 };
 
 /**
- * Bluesky's defaults, for every reader, signed in or not: adult content off (so `porn`,
- * `sexual`, `nudity` and `graphic-media`, all adult-only in Bluesky, are never shown), `!warn`
- * covered until the reader asks. The reader's own settings live in their Bluesky preferences; reading them would need
- * another permission at sign-in (see `server/choices.ts`).
+ * Bluesky's defaults, for every reader, signed in or not: adult content off (so what is adult
+ * only, `graphic-media` among it, is never shown; `nudity` too, by decision), the rest as
+ * `LABELS` says. The reader's own settings live in their Bluesky preferences; reading them
+ * would need another permission at sign-in (see `server/choices.ts`).
  */
 export const DEFAULT_CHOICES: LabelChoices = Object.freeze({
 	adultContent: false,
@@ -157,7 +173,7 @@ export type Verdict =
 /** What one label does for this reader: nothing, cover, leave out, or leave out for good. */
 function treatment(label: string, choices: LabelChoices): Choice | 'locked' {
 	const rule = LABELS[label];
-	if (rule.adult && !choices.adultContent) return 'locked';
+	if (rule.lock || (rule.adult && !choices.adultContent)) return 'locked';
 	if (rule.store || rule.fixed) return rule.choice;
 	return choices.labels[rule.as ?? label] ?? rule.choice;
 }
@@ -203,7 +219,7 @@ export function verdict(
 		action: 'warn',
 		warning: reasons(shown),
 		labels: shown,
-		// Adult content stays covered for a reader who has it switched off.
+		// Adult content stays covered for a reader who has it switched off, and code not to run.
 		override: !applied.some(([, how]) => how === 'locked')
 	};
 }
