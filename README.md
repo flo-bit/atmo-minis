@@ -198,9 +198,12 @@ whose record is deleted, taken down or hidden stays in its readers' libraries as
 available", with Uninstall; their install records are theirs.
 
 Sign-in asks for `atproto` and `repo:ing.dasl.install?action=create&action=delete`. Publishing
-asks for `repo:ing.dasl.masl` and `blob:application/octet-stream` when first used. Whether an
-account server checks that blob permission against the declared type or the type it sniffs (a
-PNG, a font) has not been tried against a real server yet: see "Left to do".
+asks for `repo:ing.dasl.masl` and `blob:application/octet-stream` when first used. The reference
+account server checks a blob permission against the type an upload declares, not the one it
+then detects (`uploadBlob.ts` in `@atproto/pds`: `parseReqEncoding`), so that covers pictures and
+fonts sent as `application/octet-stream`. Other server software, and a real sign-in, are
+untried (see "Left to do"). The reference server also takes at most 1,000 uploads a day from an
+account.
 
 ## Publishing
 
@@ -342,8 +345,9 @@ pnpm build && pnpm exec wrangler deploy
   account and the start of the real flow (the pushed authorization request) were run. Test
   install, uninstall, publish (with pictures and fonts among the files), edit, delete and
   playing the published mini-app with a test account, or Snowglobe, before launch. In
-  particular: whether `blob:application/octet-stream` covers uploads the server sniffs as
-  images or fonts. If it does not, ask for `blob:*/*` (or the types `mime-detect` can give).
+  particular: whether `blob:application/octet-stream` covers uploads the server detects as
+  images or fonts, on bsky.social and on one other server software. If one refuses, ask for
+  `blob:*/*` (or the types `mime-detect` can give).
 - The legal texts are drafts (`legalReviewNeeded` in `src/lib/legal.ts`).
 - No `og.png` for pages without a picture of their own, and no sitemap.
 - The reader's own label settings are not read (see "Moderation").
