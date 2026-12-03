@@ -23,13 +23,46 @@ export const CAP = {
 	batch: 500
 } as const;
 
+const NAME = `json_extract(record, '$.tile.name')`;
+const START = `json_extract(record, '$.tile.resources."/".src.ref."$link"')`;
+
+/**
+ * What is over the caps. Copies first; then the newest records of an account, counted only
+ * among those that stay (an account's flood of copies must not push its other mini-apps out).
+ * A record another account installed always stays: an author installing its own copies keeps
+ * none of them. Binds: the copies kept (twice), the records kept, a limit.
+ */
+export function overCapSql(): string {
+	const tiles = recordsTableName('tile');
+	const installs = recordsTableName('install');
+	return `WITH ranked AS (
+			SELECT uri, did, rkey,
+				ROW_NUMBER() OVER (PARTITION BY did, ${NAME}, ${START} ORDER BY rkey DESC) AS copy,
+				-- +t.uri: without its column affinity, so that the install index is used.
+				(count_install > 0 AND EXISTS (SELECT 1 FROM ${installs} i
+					WHERE json_extract(i.record, '$.subject.uri') = +t.uri AND i.did <> t.did)) AS installed
+			FROM ${tiles} t
+		), kept AS (
+			SELECT uri, did, rkey, installed, (copy <= ? OR installed) AS stays,
+				ROW_NUMBER() OVER (PARTITION BY did, (copy <= ? OR installed) ORDER BY rkey DESC) AS nth
+			FROM ranked
+		)
+		SELECT uri, did, rkey, '${TILE}' AS collection,
+			CASE WHEN stays THEN 'records' ELSE 'copies' END AS over
+		FROM kept
+		WHERE NOT installed AND (NOT stays OR nth > ?)
+		LIMIT ?`;
+}
+
 type Log = Pick<Console, 'warn'>;
 
 /**
  * Removes from the index what is over the caps, and everything of the operator's own lists
  * (`EXCLUDED_DIDS`, `HIDDEN_TILES`, which stop new records but leave stored ones). A record
- * someone installed is kept, so that their library and its page still work. One pass over the
- * mini-apps (`N` rows read) and one query a list; warns once for each account over a cap.
+ * another account installed is kept, so that their library and its page still work. One query
+ * a list, and one over the mini-apps that reads about eight rows for each of them (the window
+ * functions sort twice; `scripts/d1-cost.ts --cap` measures it); warns once for each account
+ * over a cap.
  */
 export async function capIndex(
 	db: Database,
@@ -50,8 +83,6 @@ export async function capIndex(
 ): Promise<{ removed: string[] }> {
 	const tiles = recordsTableName('tile');
 	const installs = recordsTableName('install');
-	const NAME = `json_extract(record, '$.tile.name')`;
-	const START = `json_extract(record, '$.tile.resources."/".src.ref."$link"')`;
 	type Row = { uri: string; did: string; rkey: string; collection: string; over?: string };
 	const found: Row[] = [];
 
@@ -74,18 +105,7 @@ export async function capIndex(
 	const left = cap.batch - found.length;
 	if (left > 0) {
 		const over = await db
-			.prepare(
-				`SELECT uri, did, rkey, '${TILE}' AS collection,
-					CASE WHEN copy > ? THEN 'copies' ELSE 'records' END AS over
-				FROM (
-					SELECT uri, did, rkey, count_install,
-						ROW_NUMBER() OVER (PARTITION BY did, ${NAME}, ${START} ORDER BY rkey DESC) AS copy,
-						ROW_NUMBER() OVER (PARTITION BY did ORDER BY rkey DESC) AS nth
-					FROM ${tiles}
-				)
-				WHERE (copy > ? OR nth > ?) AND count_install = 0
-				LIMIT ?`
-			)
+			.prepare(overCapSql())
 			.bind(cap.copies, cap.copies, cap.perAccount, left)
 			.all<Row>();
 		const rows = over.results ?? [];
@@ -112,6 +132,9 @@ export async function capIndex(
 			timeUs: now * 1000
 		})
 	);
-	await ingestRecords(db, events, config);
-	return { removed: found.map((row) => row.uri) };
+	// Contrail drops every event of an excluded account, deletes included: these must go through.
+	const { accepted } = await ingestRecords(db, events, { ...config, excludeRepos: undefined });
+	if (accepted.length < events.length)
+		log.warn(`[index] Capping: ${events.length - accepted.length} removals were not taken`);
+	return { removed: accepted.map((event) => event.uri) };
 }

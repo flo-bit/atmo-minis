@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { authorsOf, did, install, setup, tile, tileAt } from '../../../test/index.js';
 import { listTiles, getTile } from '../tiles.js';
-import { capIndex } from './cap.js';
+import { capIndex, overCapSql } from './cap.js';
 
 const authors = authorsOf();
 const count = async (index: Awaited<ReturnType<typeof setup>>, sql: string, ...params: string[]) =>
@@ -68,6 +68,33 @@ describe('what one account can add to the index', () => {
 		expect(found.tiles).toHaveLength(5);
 	});
 
+	it('counts an account’s records after its copies go: a flood of copies pushes out no other mini-app', async () => {
+		const index = await setup([
+			tile('alice', '3a00', 'Old one', { start: 'bafkreio', day: 1 }),
+			...Array.from({ length: 8 }, (_, i) => tile('alice', `3a1${i}`, 'Game', { day: i + 2 }))
+		]);
+		const cap = { copies: 3, perAccount: 5, batch: 500 };
+		const { removed } = await capIndex(index.db, index.contrail.config, {
+			cap,
+			log: warnings().log
+		});
+		expect(removed).toHaveLength(5);
+		expect(removed).not.toContain(tileAt('alice', '3a00'));
+		expect(await getTile(index, did('alice'), '3a00', { authors })).not.toBeNull();
+	});
+
+	it('keeps only what another account installed: an author installing its own copies keeps none', async () => {
+		const index = await setup([
+			...Array.from({ length: 6 }, (_, i) => tile('alice', `3a0${i}`, 'Game', { day: i + 1 })),
+			...Array.from({ length: 6 }, (_, i) =>
+				install('alice', `3ai${i}`, tileAt('alice', `3a0${i}`))
+			),
+			install('bob', '3baa', tileAt('alice', '3a00'))
+		]);
+		const { removed } = await capIndex(index.db, index.contrail.config, { log: warnings().log });
+		expect(removed.sort()).toEqual(['3a01', '3a02'].map((k) => tileAt('alice', k)));
+	});
+
 	it('removes what the operator’s lists name, installs of an excluded account included, a batch at a time', async () => {
 		const index = await setup([
 			tile('alice', '3aaa', 'Game'),
@@ -78,12 +105,18 @@ describe('what one account can add to the index', () => {
 		]);
 		expect((await getTile(index, did('alice'), '3aaa', { authors }))?.tile.installs).toBe(1);
 		const lists = { excluded: [did('junk')], hidden: [tileAt('bob', '3baa')], log: warnings().log };
-		const first = await capIndex(index.db, index.contrail.config, {
+		// As the Worker runs it: the account is in the config's own `excludeRepos` too, and
+		// Contrail drops every event of such an account unless told otherwise.
+		const config = { ...index.contrail.config, excludeRepos: { dids: [did('junk')] } };
+		const first = await capIndex(index.db, config, {
 			...lists,
 			cap: { copies: 3, perAccount: 200, batch: 2 }
 		});
 		expect(first.removed).toHaveLength(2);
-		await capIndex(index.db, index.contrail.config, lists);
+		expect(
+			await count(index, 'SELECT COUNT(*) AS n FROM records_tile WHERE did = ?', did('junk'))
+		).toBe(0);
+		await capIndex(index.db, config, lists);
 		expect(
 			await count(index, 'SELECT COUNT(*) AS n FROM records_tile WHERE did = ?', did('junk'))
 		).toBe(0);
@@ -92,5 +125,16 @@ describe('what one account can add to the index', () => {
 		).toBe(0);
 		expect(await getTile(index, did('bob'), '3baa', { authors })).toBeNull();
 		expect((await getTile(index, did('alice'), '3aaa', { authors }))?.tile.installs).toBe(0);
+	});
+
+	it('reads installs by their index, not by a pass over them for each mini-app', async () => {
+		const index = await setup([tile('alice', '3aaa', 'Game')]);
+		const plan = await index.db
+			.prepare(`EXPLAIN QUERY PLAN ${overCapSql()}`)
+			.bind(3, 3, 200, 500)
+			.all<{ detail: string }>();
+		const details = plan.results.map((row) => row.detail).join('\n');
+		expect(details).toMatch(/SEARCH i USING (COVERING )?INDEX idx_install_subject_uri/);
+		expect(details).not.toMatch(/SCAN i\b/);
 	});
 });

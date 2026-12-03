@@ -117,13 +117,41 @@ if (inflate) {
 }
 
 if (capped) {
-	let removed = 0;
+	// What the first runs remove, with each record's name and how many copies of it stay.
+	const names = new Map(
+		(
+			await env.DB.prepare(
+				`SELECT uri, json_extract(record, '$.tile.name') AS name FROM records_tile`
+			).all<{ uri: string; name: string }>()
+		).results.map((row) => [row.uri, row.name])
+	);
+	const removed: string[] = [];
 	for (;;) {
 		const run = await capIndex(env.DB, contrail.config, { log: { warn: () => {} } });
 		if (!run.removed.length) break;
-		removed += run.removed.length;
+		removed.push(...run.removed);
 	}
-	console.log(`The cap removed ${removed} records.`);
+	const left = new Set(
+		(
+			await env.DB.prepare(
+				`SELECT json_extract(record, '$.tile.name') AS name, did FROM records_tile`
+			).all<{
+				name: string;
+				did: string;
+			}>()
+		).results.map((row) => `${row.did} ${row.name}`)
+	);
+	const byAccount = new Map<string, number>();
+	for (const uri of removed) {
+		const did = uri.split('/')[2];
+		byAccount.set(did, (byAccount.get(did) ?? 0) + 1);
+	}
+	console.log(`The cap removed ${removed.length} records:`);
+	for (const [did, n] of [...byAccount].sort((a, b) => b[1] - a[1])) console.log(`  ${did}: ${n}`);
+	const gone = removed.filter((uri) => !left.has(`${uri.split('/')[2]} ${names.get(uri)}`));
+	console.log(`  mini-apps left with no copy at all: ${gone.length ? gone.join(', ') : 'none'}`);
+	if (args.includes('--removed'))
+		for (const uri of removed) console.log(`  - ${uri}  ${names.get(uri)}`);
 }
 
 const index = {
@@ -213,6 +241,13 @@ await measure('API: listPopular (50), Bluesky down', () =>
 await measure('Category games (50), Bluesky down', () =>
 	listTiles(index, { sort: 'popular', limit: 50, category: 'games' }, { authors: unknown })
 );
+
+if (capped)
+	await measure('A capping run with nothing to remove', () =>
+		capIndex(db as unknown as Parameters<typeof capIndex>[0], contrail.config, {
+			log: { warn: () => {} }
+		})
+	);
 
 const worst = results.reduce((a, b) => (b[1] > a[1] ? b : a));
 console.log(`\nWorst: ${worst[0]}, ${worst[1]} rows`);
