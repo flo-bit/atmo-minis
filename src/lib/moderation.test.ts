@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { readerChoices } from './server/choices.js';
 import {
 	DEFAULT_CHOICES,
+	choicesKey,
 	extractSelfLabels,
 	verdict,
 	type Author,
@@ -142,6 +143,18 @@ describe('verdict', () => {
 		expect(list(['!warn'], [], chosen)).toMatchObject({ action: 'warn' });
 		const shown: LabelChoices = { adultContent: true, labels: { 'graphic-media': 'ignore' } };
 		expect(list(['graphic-media'], [], shown)).toEqual({ action: 'allow' });
+	});
+
+	it('keys lists by the choices that made them, not by who asked', () => {
+		expect(choicesKey(DEFAULT_CHOICES)).toBe('no-adult');
+		expect(
+			choicesKey({ adultContent: true, labels: { sexual: 'ignore', 'graphic-media': 'hide' } })
+		).toBe(
+			choicesKey({ adultContent: true, labels: { 'graphic-media': 'hide', sexual: 'ignore' } })
+		);
+		expect(choicesKey({ adultContent: true, labels: { sexual: 'ignore' } })).toBe(
+			'adult,sexual=ignore'
+		);
 	});
 
 	it('today every reader gets Bluesky’s defaults', async () => {

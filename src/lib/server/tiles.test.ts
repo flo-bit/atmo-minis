@@ -493,6 +493,47 @@ describe('search and categories', () => {
 		expect(seen).toHaveLength(10);
 	});
 
+	it('reads one page of matches only, however many are left out', async () => {
+		const many = Array.from({ length: 40 }, (_, i) =>
+			tile(i % 4 ? 'unknown' : 'alice', `3a${String(i).padStart(2, '0')}`, `Puzzle ${i}`, {
+				start: `bafkrei${i}`
+			})
+		);
+		const index = await setup(many);
+		let queries = 0;
+		const counted = {
+			...index,
+			contrail: {
+				query: (...args: Parameters<typeof index.contrail.query>) => {
+					queries++;
+					return index.contrail.query(...args);
+				}
+			}
+		};
+		const special = authorsOf({ unknown: 'unknown' });
+		const found = await listTiles(
+			counted,
+			{ sort: 'popular', limit: 20, search: 'puzzle' },
+			{ authors: special }
+		);
+		expect(queries).toBe(1);
+		expect(found.tiles.length).toBeLessThan(20);
+		expect(found.cursor).toBeDefined();
+	});
+
+	it('a search of one-letter words alone still filters by category', async () => {
+		const index = await setup([
+			tile('alice', '3aaa', 'Game', { start: 'bafkreia' }),
+			tile('alice', '3aab', 'Tool', { start: 'bafkreib', extra: { categories: ['tools'] } })
+		]);
+		const find = async (search: string, category?: string) =>
+			names(
+				(await listTiles(index, { sort: 'new', limit: 10, search, category }, { authors })).tiles
+			);
+		expect(await find('a', 'tools')).toEqual(['Tool']);
+		expect(await find('a')).toEqual([]);
+	});
+
 	it('quotes every word, so that nothing a reader types is query syntax', () => {
 		expect(searchQuery('paper AND "aces" NOT xy*')).toBe('"paper"* "AND"* "aces"* "NOT"* "xy"*');
 		expect(searchQuery(' - ')).toBeUndefined();

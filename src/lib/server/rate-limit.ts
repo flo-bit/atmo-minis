@@ -24,3 +24,9 @@ export async function overLimit(binding: Binding, key: string): Promise<boolean>
  * the other.
  */
 export const pageLimited = (address: string) => overLimit('API_LIMIT', `page:${limitKey(address)}`);
+
+/**
+ * Pages a signed-in reader loads that read the index on every view (Home, the library): 60 a
+ * minute for each account, whatever address it comes from.
+ */
+export const readerLimited = (did: string) => overLimit('API_LIMIT', `reader:${did}`);

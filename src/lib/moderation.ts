@@ -63,6 +63,18 @@ export const DEFAULT_CHOICES: LabelChoices = Object.freeze({
 	labels: Object.freeze({})
 });
 
+/**
+ * The same choices give the same lists: what a cache of lists for signed-in readers is kept
+ * under. Bluesky's defaults (everyone, today) are one key.
+ */
+export function choicesKey(choices: LabelChoices): string {
+	const labels = Object.entries(choices.labels)
+		.filter(([, choice]) => choice)
+		.sort(([a], [b]) => (a < b ? -1 : 1))
+		.map(([label, choice]) => `${label}=${choice}`);
+	return [choices.adultContent ? 'adult' : 'no-adult', ...labels].join(',');
+}
+
 /** Asks apps not to show the account (or the record) to people who are not signed in. */
 const NO_UNAUTHENTICATED = '!no-unauthenticated';
 

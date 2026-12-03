@@ -153,13 +153,16 @@ export async function listTiles(
 		);
 		where.params.push(...names);
 	}
+	// Words of one letter only: a category filter still applies; nothing else to search by.
 	const search = options.search ? searchQuery(options.search) : undefined;
-	if (options.search && !search) return { tiles: [] };
+	if (options.search && !search && !options.category) return { tiles: [] };
 	const tiles: Listed[] = [];
 	let cursor = options.cursor;
 	/** An author could not be looked up: the page is missing what would otherwise be on it. */
 	let incomplete = false;
-	for (let round = 0; round < MAX_ROUNDS && tiles.length < options.limit; round++) {
+	// A search reads one page of matches: its rounds would each cost what the first did.
+	const rounds = search ? 1 : MAX_ROUNDS;
+	for (let round = 0; round < rounds && tiles.length < options.limit; round++) {
 		const missing = options.limit - tiles.length;
 		const page = await contrail.query(
 			'tile',
