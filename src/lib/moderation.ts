@@ -184,6 +184,8 @@ export type Author =
 			handle?: string;
 			displayName?: string;
 			avatar?: string;
+			/** When Bluesky's API says the account was made (ISO); not shown, used by Trending. */
+			createdAt?: string;
 			labels: string[];
 	  }
 	| { did: string; state: 'gone' }

@@ -51,6 +51,9 @@ export function pointsAtTile(record: Json): boolean {
 	return typeof uri === 'string' && TILE_URI.test(uri);
 }
 
+/** The app's own table of the Trending list, made with its indexes. */
+export const TRENDING_TABLE = 'app_trending';
+
 const NAME = `'$.tile.name'`;
 const START = `'$.tile.resources."/".src.ref."$link"'`;
 const marks = (count: number) => Array.from({ length: count }, () => '?').join(', ');
@@ -64,7 +67,14 @@ const marks = (count: number) => Array.from({ length: count }, () => '?').join('
  */
 export const APP_INDEXES = [
 	`CREATE INDEX IF NOT EXISTS idx_tile_dedupe ON ${recordsTableName('tile')}
-		(did, json_extract(record, ${NAME}), json_extract(record, ${START}), rkey)`
+		(did, json_extract(record, ${NAME}), json_extract(record, ${START}), rkey)`,
+	// Trending, as the cron last ranked it (`server/contrail/trending.ts`): the mini-apps that
+	// accounts installed lately, in order. A few hundred rows at most; rebuilt, never migrated.
+	`CREATE TABLE IF NOT EXISTS ${TRENDING_TABLE} (
+		rank INTEGER PRIMARY KEY,
+		uri TEXT NOT NULL,
+		accounts INTEGER NOT NULL
+	)`
 ];
 
 type Runner = { prepare(sql: string): { run(): Promise<unknown> } };

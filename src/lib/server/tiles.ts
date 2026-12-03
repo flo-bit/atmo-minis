@@ -1,5 +1,6 @@
 import type { Database, RecordRow } from '@atmo-dev/contrail';
-import { listed } from '../contrail.config.js';
+import { recordsTableName, visibleRecordSql } from '@atmo-dev/contrail';
+import { listed, TRENDING_TABLE } from '../contrail.config.js';
 import {
 	extractSelfLabels,
 	verdict,
@@ -39,7 +40,7 @@ import { loadAuthors } from './authors.js';
 // rules are in one place: only mini-apps that can run, one for each published several times,
 // and none whose author is not known to be clean (`listable`).
 
-type Row = RecordRow & { counts?: Record<string, number> };
+type Row = RecordRow & { counts?: Record<string, number>; rank?: number };
 export type Query = (
 	collection: string,
 	options: Record<string, unknown>,
@@ -87,8 +88,11 @@ const parse = (row: Row) => ({
 	installs: row.counts?.install ?? 0
 });
 
+export type Sort = 'trending' | 'popular' | 'new';
+
 export type ListOptions = {
-	sort: 'popular' | 'new';
+	/** `popular` is Top: by installs, all time. `trending`: as the cron last ranked them. */
+	sort: Sort;
 	limit: number;
 	cursor?: string;
 	did?: string;
@@ -109,6 +113,8 @@ export type ListOptions = {
 /** A page can come back short while more follow: authors are checked after the query. */
 const MAX_ROUNDS = 3;
 
+const recordsTable = recordsTableName('tile');
+
 const b64 = (value: string) =>
 	btoa(value).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
 
@@ -116,6 +122,8 @@ const b64 = (value: string) =>
 function cursorAfter(row: Row, options: ListOptions): string {
 	const t = Number(row.time_us);
 	if (options.search) throw new Error('Search pages are not continued mid-page');
+	if (options.sort === 'trending')
+		return b64(JSON.stringify({ t, u: row.uri, v: row.rank, k: 'trending' }));
 	if (options.sort === 'popular')
 		return b64(JSON.stringify({ t, u: row.uri, v: row.counts?.install ?? 0, k: 'count:install' }));
 	return b64(JSON.stringify({ t, u: row.uri, k: 'time' }));
@@ -134,6 +142,62 @@ export function searchQuery(input: string): string | undefined {
 		.slice(0, 6)
 		.map((word) => `"${word.slice(0, 32)}"*`);
 	return words.length ? words.join(' ') : undefined;
+}
+
+/** Where a Trending page ended: the rank in its cursor (0 for the first page). */
+function trendingRank(cursor: string | undefined): number {
+	if (!cursor) return 0;
+	try {
+		const base64 = cursor.replaceAll('-', '+').replaceAll('_', '/');
+		const payload = JSON.parse(atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, '='))) as {
+			k?: unknown;
+			v?: unknown;
+		};
+		return payload.k === 'trending' && Number.isSafeInteger(payload.v) ? (payload.v as number) : 0;
+	} catch {
+		return 0;
+	}
+}
+
+/**
+ * A page of Trending (`server/contrail/trending.ts`): the ranked mini-apps in their order, with
+ * what every list leaves out left out, as Contrail's query would. Reads the ranked rows from
+ * the cursor's rank on, and each one's record by its address: nothing of the install records.
+ */
+async function trendingPage(
+	db: Database,
+	where: { conditions: string[]; params: string[] },
+	limit: number,
+	cursor?: string
+): Promise<{ records: Row[]; cursor?: string }> {
+	const after = trendingRank(cursor);
+	const { results } = await db
+		.prepare(
+			`SELECT r.uri, r.did, r.rkey, r.cid, r.record, r.time_us, r.indexed_at, r.count_install,
+				t.rank AS rank
+			FROM ${TRENDING_TABLE} t JOIN ${recordsTable} r ON r.uri = t.uri
+			WHERE t.rank > ? AND ${visibleRecordSql('r')}
+			${where.conditions.map((condition) => `AND ${condition}`).join(' ')}
+			ORDER BY t.rank LIMIT ?`
+		)
+		.bind(after, ...where.params, limit)
+		.all<RecordRow & { count_install: number | null; rank: number }>();
+	const records = (results ?? []).map(({ count_install, ...row }): Row => ({
+		...row,
+		collection: TILE,
+		...(count_install ? { counts: { install: count_install } } : {})
+	}));
+	const last = records.at(-1);
+	return {
+		records,
+		...(records.length === limit && last
+			? {
+					cursor: b64(
+						JSON.stringify({ t: Number(last.time_us), u: last.uri, v: last.rank, k: 'trending' })
+					)
+				}
+			: {})
+	};
 }
 
 /**
@@ -167,24 +231,28 @@ export async function listTiles(
 	let incomplete = false;
 	// A search reads one page of matches: its rounds would each cost what the first did.
 	const rounds = search ? 1 : MAX_ROUNDS;
+	// Trending is not searched: a search is ranked by its matches.
+	const trending = options.sort === 'trending' && !search;
 	for (let round = 0; round < rounds && tiles.length < options.limit; round++) {
 		const missing = options.limit - tiles.length;
-		const page = await contrail.query(
-			'tile',
-			{
-				// Search results are ranked by the database and their cursor is its own, so a page of
-				// them is never cut short here: only as many as are still missing are asked for.
-				limit: search ? missing : Math.min(50, Math.max(missing + 4, 12)),
-				cursor,
-				...(options.did ? { did: options.did } : {}),
-				...(search ? { search } : {}),
-				...(options.sort === 'popular' && !search
-					? { sort: { countType: 'install', direction: 'desc' } }
-					: {}),
-				source: where
-			},
-			db
-		);
+		const page = trending
+			? await trendingPage(db, where, Math.min(50, Math.max(missing + 4, 12)), cursor)
+			: await contrail.query(
+					'tile',
+					{
+						// Search results are ranked by the database and their cursor is its own, so a page of
+						// them is never cut short here: only as many as are still missing are asked for.
+						limit: search ? missing : Math.min(50, Math.max(missing + 4, 12)),
+						cursor,
+						...(options.did ? { did: options.did } : {}),
+						...(search ? { search } : {}),
+						...(options.sort === 'popular' && !search
+							? { sort: { countType: 'install', direction: 'desc' } }
+							: {}),
+						source: where
+					},
+					db
+				);
 		const rows = page.records.map((row) => ({ row, parsed: parse(row) }));
 		const known = await authors([...new Set(rows.map(({ row }) => row.did))], {
 			fetch: deps.fetch

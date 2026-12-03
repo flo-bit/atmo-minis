@@ -2,7 +2,9 @@ import { Contrail, getServingSourcePosition, MAX_NOTIFY_URIS } from '@atmo-dev/c
 import { error } from '@sveltejs/kit';
 import { env } from 'cloudflare:workers';
 import config, { createAppIndexes, moderatorDids } from '../../contrail.config.js';
+import { loadAuthors } from '../authors.js';
 import { capIndex } from './cap.js';
+import { rankTrending } from './trending.js';
 
 let contrail: Contrail | undefined;
 const initialized = new WeakMap<D1Database, Promise<void>>();
@@ -70,4 +72,13 @@ export async function ingest(db: D1Database) {
 export async function capIndexNow(db: D1Database) {
 	const index = await initIndex(db);
 	return capIndex(db, index.config);
+}
+
+/** Trending (`trending.ts`), ranked from the last week's installs. */
+export async function rankTrendingNow(db: D1Database) {
+	await initIndex(db);
+	return rankTrending(db, {
+		// Up to 200 installing accounts a run (8 requests); any beyond weigh as new accounts do.
+		installers: (dids) => loadAuthors(dids, { maxRequests: 8 })
+	});
 }

@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:workers';
 import { pruneD1Sessions } from '@svelte-atproto/oauth/server/stores/cloudflare';
-import { capIndexNow, ingest } from '#lib/server/contrail/runtime.js';
+import { capIndexNow, ingest, rankTrendingNow } from '#lib/server/contrail/runtime.js';
 import type { RequestHandler } from './$types';
 
 // The minute cron (`contrail append-scheduled` patches the built Worker's `scheduled()` to post
@@ -24,7 +24,7 @@ async function matchesSecret(provided: string | null, expected: string): Promise
 
 /** Once a day, in the cycle at 03:00 UTC. A cycle that is missed leaves it for the next day. */
 const pruneDue = (now: Date) => now.getUTCHours() === 3 && now.getUTCMinutes() === 0;
-/** Every ten minutes: it passes over every mini-app once. */
+/** Every ten minutes: it passes over every mini-app once. Trending is ranked after it. */
 const capDue = (now: Date) => now.getUTCMinutes() % 10 === 5;
 
 export const POST: RequestHandler = async ({ request }) => {
@@ -46,6 +46,12 @@ export const POST: RequestHandler = async ({ request }) => {
 			await capIndexNow(env.DB);
 		} catch (cause) {
 			console.error('[index] Capping failed', cause);
+		}
+		// The last week's installs, ranked into a small table that Trending reads (`trending.ts`).
+		try {
+			await rankTrendingNow(env.DB);
+		} catch (cause) {
+			console.error('[index] Ranking Trending failed', cause);
 		}
 	}
 	// Sessions nobody used for 400 days, and logins that were never finished.

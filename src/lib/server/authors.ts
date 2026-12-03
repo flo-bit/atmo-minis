@@ -78,12 +78,14 @@ async function ask(dids: string[], fetcher: Fetch): Promise<Map<string, Author>>
 		const covered = [...labels.account, ...labels.profile].some(coversPicture);
 		const displayName = covered ? undefined : text(profile.displayName)?.slice(0, 100);
 		const avatar = covered ? undefined : text(profile.avatar);
+		const createdAt = text(profile.createdAt);
 		found.set(did, {
 			did,
 			state: 'known',
 			...(handle && handle !== 'handle.invalid' ? { handle } : {}),
 			...(displayName ? { displayName } : {}),
 			...(avatar?.startsWith('https://cdn.bsky.app/') ? { avatar } : {}),
+			...(createdAt && Number.isFinite(Date.parse(createdAt)) ? { createdAt } : {}),
 			labels: [...new Set([...labels.account, ...labels.profile.filter(countsForContent)])]
 		});
 	}

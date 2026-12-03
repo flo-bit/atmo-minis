@@ -73,12 +73,27 @@ function event(actor: string, collection: string, rkey: string, value: Record<st
 export const tile = (actor: string, rkey: string, ...rest: Parameters<typeof tileRecord>) =>
 	event(actor, TILE, rkey, tileRecord(...rest));
 
-export const install = (actor: string, rkey: string, subject: string, day = 2) =>
+/** An install on a day of November 2026, or at a time (ISO); the index's clock is 3 December. */
+export const install = (actor: string, rkey: string, subject: string, day: number | string = 2) =>
 	event(actor, INSTALL, rkey, {
 		$type: INSTALL,
 		subject: { uri: subject, cid: 'bafyreifhvvk4nma7f26h5dg4usmqwnprddehmbnwlvtkqmrnwomhljny2u' },
-		createdAt: `2026-11-${String(day).padStart(2, '0')}T12:00:00.000Z`
+		createdAt:
+			typeof day === 'string' ? day : `2026-11-${String(day).padStart(2, '0')}T12:00:00.000Z`
 	});
+
+/** An install record deleted, as the stream says it. */
+export const uninstall = (actor: string, rkey: string) =>
+	createIngestEvent({
+		did: did(actor),
+		collection: INSTALL,
+		rkey,
+		operation: 'delete',
+		timeUs: now + 1
+	});
+
+/** The index's clock (ms): what `recordTimeUs` caps record times at. */
+export const NOW = now / 1000;
 
 /** The operator's moderator account in tests. */
 export const MODERATOR = did('moderator');

@@ -47,7 +47,7 @@ afterAll(async () => {
 	rmSync(dir, { recursive: true, force: true });
 });
 
-/** The index's tables and indexes, once the run has made them. */
+/** The index's tables and indexes, once the run has made them (the app's own last). */
 async function indexSchema(): Promise<string[]> {
 	for (let waited = 0; waited < 15_000; waited += 250) {
 		const file = existsSync(d1)
@@ -60,7 +60,7 @@ async function indexSchema(): Promise<string[]> {
 					.prepare("SELECT name FROM sqlite_master WHERE type IN ('table', 'index')")
 					.all()
 					.map((row) => String(row.name));
-				if (names.includes('idx_tile_dedupe')) return names;
+				if (names.includes('app_trending')) return names;
 			} finally {
 				db.close();
 			}
@@ -80,5 +80,6 @@ describe('the built Worker', () => {
 		const schema = await indexSchema();
 		expect(schema).toContain('records_tile');
 		expect(schema).toContain('idx_tile_dedupe');
+		expect(schema).toContain('app_trending');
 	});
 });
