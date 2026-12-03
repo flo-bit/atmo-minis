@@ -1,0 +1,96 @@
+{
+	"lexicon": 1,
+	"id": "tools.atmo.apps.defs",
+	"defs": {
+		"appView": {
+			"type": "object",
+			"description": "What a card needs of a mini-app. Its files are not listed: run it from its record.",
+			"required": ["uri", "name", "categories", "author", "installs", "url"],
+			"properties": {
+				"uri": {
+					"type": "string",
+					"format": "at-uri",
+					"description": "The ing.dasl.masl record."
+				},
+				"cid": {
+					"type": "string",
+					"format": "cid",
+					"description": "The record's CID as indexed: with `uri`, the subject of an ing.dasl.install record."
+				},
+				"name": {
+					"type": "string",
+					"maxLength": 1200,
+					"maxGraphemes": 120
+				},
+				"shortName": {
+					"type": "string",
+					"maxLength": 400,
+					"maxGraphemes": 40
+				},
+				"description": {
+					"type": "string",
+					"maxLength": 3000,
+					"maxGraphemes": 300
+				},
+				"categories": {
+					"type": "array",
+					"maxLength": 8,
+					"items": {
+						"type": "string",
+						"maxLength": 32
+					}
+				},
+				"icon": {
+					"type": "string",
+					"format": "uri",
+					"description": "Square and small, from the image CDN."
+				},
+				"screenshot": {
+					"type": "string",
+					"format": "uri",
+					"description": "The first screenshot, at most 1000 pixels on its long side, from the image CDN."
+				},
+				"author": {
+					"type": "ref",
+					"ref": "#author"
+				},
+				"installs": {
+					"type": "integer",
+					"minimum": 0,
+					"description": "Accounts that have it installed."
+				},
+				"createdAt": {
+					"type": "string",
+					"format": "datetime"
+				},
+				"url": {
+					"type": "string",
+					"format": "uri",
+					"description": "Its page on apps.atmo.tools."
+				}
+			}
+		},
+		"author": {
+			"type": "object",
+			"required": ["did"],
+			"properties": {
+				"did": {
+					"type": "string",
+					"format": "did"
+				},
+				"handle": {
+					"type": "string",
+					"format": "handle"
+				},
+				"displayName": {
+					"type": "string",
+					"maxLength": 1000
+				},
+				"avatar": {
+					"type": "string",
+					"format": "uri"
+				}
+			}
+		}
+	}
+}

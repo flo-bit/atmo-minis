@@ -1,0 +1,220 @@
+import { describe, expect, it } from 'vitest';
+import { authorsOf, did, install, setup, tile, tileAt, CID_B, CID_PIC } from '../../test/index.js';
+import {
+	API_METHODS,
+	InvalidRequest,
+	NotFound,
+	Unavailable,
+	cacheKey,
+	parseParams,
+	run,
+	type ApiMethod
+} from './api.js';
+
+const POPULAR = 'tools.atmo.apps.listPopular';
+const NEW = 'tools.atmo.apps.listNew';
+const BY_AUTHOR = 'tools.atmo.apps.listByAuthor';
+const GET = 'tools.atmo.apps.getApp';
+const SEARCH = 'tools.atmo.apps.search';
+const parse = (method: ApiMethod, query = '') => parseParams(method, new URLSearchParams(query));
+const authors = authorsOf();
+
+describe('parameters', () => {
+	it('defaults', () => {
+		expect(parse(POPULAR)).toEqual({ limit: 25 });
+		expect(parse(NEW, 'limit=50&category=Games')).toEqual({ limit: 50, category: 'games' });
+	});
+
+	it.each([
+		[POPULAR, 'limit=0'],
+		[POPULAR, 'limit=51'],
+		[POPULAR, 'limit=1e1'],
+		[POPULAR, 'limit=-1'],
+		[POPULAR, 'limit=5&limit=6'],
+		[POPULAR, 'sort=installs'],
+		[POPULAR, 'actor=did:plc:aaaaaaaaaaaaaaaaaaaaaaaa'],
+		[POPULAR, 'category='],
+		[POPULAR, `category=${'x'.repeat(33)}`],
+		[POPULAR, 'category=<script>'],
+		[POPULAR, 'cursor='],
+		[POPULAR, 'cursor=!!!'],
+		[POPULAR, `cursor=${'a'.repeat(513)}`],
+		[BY_AUTHOR, ''],
+		[BY_AUTHOR, 'actor=alice.test'],
+		[BY_AUTHOR, 'actor=did:plc:short'],
+		[GET, ''],
+		[GET, 'uri=at://alice.test/ing.dasl.masl/3aaa'],
+		[GET, 'uri=at://did:plc:aaaaaaaaaaaaaaaaaaaaaaaa/app.bsky.feed.post/3aaa'],
+		[GET, 'uri=at://did:plc:aaaaaaaaaaaaaaaaaaaaaaaa/ing.dasl.masl/3aaa&limit=5'],
+		[SEARCH, ''],
+		[SEARCH, 'q=%20'],
+		[SEARCH, `q=${'x'.repeat(101)}`]
+	] as [ApiMethod, string][])('%s refuses ?%s', (method, query) => {
+		expect(() => parse(method, query)).toThrow(InvalidRequest);
+	});
+
+	it('takes a cursor only for the order it was made for', () => {
+		const cursor = (payload: unknown) =>
+			btoa(JSON.stringify(payload)).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
+		const u = tileAt('alice', '3aaa');
+		const t = Date.parse('2026-11-01') * 1000;
+		const time = cursor({ t, u, k: 'time' });
+		const count = cursor({ t, u, v: 3, k: 'count:install' });
+		expect(parse(NEW, `cursor=${time}`).cursor).toBe(time);
+		expect(parse(POPULAR, `cursor=${count}`).cursor).toBe(count);
+		expect(() => parse(POPULAR, `cursor=${time}`)).toThrow(InvalidRequest);
+		expect(() => parse(NEW, `cursor=${count}`)).toThrow(InvalidRequest);
+		for (const bad of [
+			{ t: 'x', u, k: 'time' },
+			{ t: -1, u, k: 'time' },
+			{ t: Date.now() * 1000 * 2, u, k: 'time' },
+			{ t, u: 'at://x', k: 'time' },
+			{ t, u: `${u}' OR 1=1 --`, k: 'time' },
+			{ t, u },
+			[t, u],
+			null
+		])
+			expect(() => parse(NEW, `cursor=${cursor(bad)}`), JSON.stringify(bad)).toThrow(
+				InvalidRequest
+			);
+	});
+
+	it('caches under the parameters in one order', () => {
+		expect(cacheKey(SEARCH, parse(SEARCH, 'limit=5&q=Paper'))).toBe(
+			cacheKey(SEARCH, parse(SEARCH, 'q=paper&limit=5'))
+		);
+		expect(cacheKey(POPULAR, parse(POPULAR))).toBe(cacheKey(POPULAR, parse(POPULAR, 'limit=25')));
+		expect(cacheKey(POPULAR, parse(POPULAR))).not.toBe(cacheKey(NEW, parse(NEW)));
+		expect(cacheKey(POPULAR, parse(POPULAR))).not.toBe(
+			cacheKey(POPULAR, parse(POPULAR, 'category=games'))
+		);
+	});
+
+	it('has five methods', () => {
+		expect(API_METHODS).toEqual([POPULAR, NEW, BY_AUTHOR, GET, SEARCH]);
+	});
+});
+
+describe('answers', () => {
+	const events = [
+		tile('alice', '3aaa', 'Paper Aces', { day: 1 }),
+		tile('alice', '3aab', 'Glider', { day: 2, start: CID_B }),
+		tile('bob', '3baa', 'Tool', { day: 3, extra: { categories: ['Utilities'] } }),
+		install('carol', '3caa', tileAt('alice', '3aab')),
+		install('carol', '3cab', tileAt('alice', '3aab')),
+		install('bob', '3bab', tileAt('alice', '3aab')),
+		install('bob', '3bac', tileAt('alice', '3aaa'))
+	];
+	const list = async (method: ApiMethod, query = '', deps = { authors }) => {
+		const { body } = await run(method, parse(method, query), await setup(events), deps);
+		return body as { apps: { name: string }[]; cursor?: string };
+	};
+
+	it('a card carries what it needs, and none of the files', async () => {
+		const { body } = await run(
+			GET,
+			parse(GET, `uri=${tileAt('alice', '3aab')}`),
+			await setup(events),
+			{
+				authors
+			}
+		);
+		expect(body).toEqual({
+			app: {
+				uri: tileAt('alice', '3aab'),
+				cid: 'cid-alice-3aab',
+				name: 'Glider',
+				description: 'Glider is a game',
+				categories: ['games'],
+				icon: `https://cdn.bsky.app/img/avatar_thumbnail/plain/${did('alice')}/${CID_B}@webp`,
+				screenshot: `https://cdn.bsky.app/img/feed_thumbnail/plain/${did('alice')}/${CID_PIC}@webp`,
+				author: {
+					did: did('alice'),
+					handle: 'aliceaa.test'.replace('aliceaa', did('alice').slice(8, 14))
+				},
+				installs: 2,
+				createdAt: '2026-11-02T00:00:00.000Z',
+				url: `https://apps.atmo.tools/app/${did('alice')}/3aab`
+			}
+		});
+		expect(JSON.stringify(body)).not.toContain('resources');
+	});
+
+	it('popular, new, by author, search', async () => {
+		expect((await list(POPULAR)).apps.map((a) => a.name)).toEqual(['Glider', 'Paper Aces', 'Tool']);
+		expect((await list(NEW)).apps.map((a) => a.name)).toEqual(['Tool', 'Glider', 'Paper Aces']);
+		expect((await list(NEW, 'category=utilities')).apps.map((a) => a.name)).toEqual(['Tool']);
+		expect((await list(BY_AUTHOR, `actor=${did('bob')}`)).apps.map((a) => a.name)).toEqual([
+			'Tool'
+		]);
+		expect((await list(SEARCH, 'q=glid')).apps.map((a) => a.name)).toEqual(['Glider']);
+	});
+
+	it('pages with cursors that the next request accepts', async () => {
+		const first = await list(POPULAR, 'limit=2');
+		expect(first.apps.map((a) => a.name)).toEqual(['Glider', 'Paper Aces']);
+		const second = await list(POPULAR, `limit=2&cursor=${first.cursor}`);
+		expect(second.apps.map((a) => a.name)).toEqual(['Tool']);
+		expect(second.cursor).toBeUndefined();
+	});
+});
+
+describe('moderation in the API', () => {
+	const events = [
+		tile('clean', '3aaa', 'Clean'),
+		tile('hidden', '3aaa', 'Hidden game'),
+		tile('adult', '3aaa', 'Adult game'),
+		tile('gone', '3aaa', 'Gone game'),
+		tile('unknown', '3aaa', 'Unknown game'),
+		tile('private', '3aaa', 'Private game'),
+		tile('clean', '3aab', 'Labelled itself', { start: CID_B, labels: ['sexual'] })
+	];
+	const special = authorsOf({
+		hidden: { labels: ['!hide'] },
+		adult: { labels: ['porn'] },
+		gone: 'gone',
+		unknown: 'unknown',
+		private: { labels: ['!no-unauthenticated'] }
+	});
+	const deps = { authors: special };
+
+	it.each([
+		[POPULAR, ''],
+		[NEW, ''],
+		[SEARCH, 'q=game'],
+		[NEW, 'category=games']
+	] as [ApiMethod, string][])('%s ?%s lists only the clean one', async (method, query) => {
+		const result = await run(method, parse(method, query), await setup(events), deps);
+		expect((result.body as { apps: { name: string }[] }).apps.map((a) => a.name)).toEqual([
+			'Clean'
+		]);
+		// An author could not be checked: nobody is to keep this answer.
+		expect(result.incomplete).toBe(true);
+	});
+
+	it.each(['hidden', 'adult', 'gone', 'private'])('lists nothing by a %s author', async (name) => {
+		const index = await setup(events);
+		const result = await run(BY_AUTHOR, parse(BY_AUTHOR, `actor=${did(name)}`), index, deps);
+		expect(result.body).toEqual({ apps: [] });
+		await expect(
+			run(GET, parse(GET, `uri=${tileAt(name, '3aaa')}`), index, deps)
+		).rejects.toBeInstanceOf(NotFound);
+	});
+
+	it('a mini-app that labels itself is not in the API', async () => {
+		await expect(
+			run(GET, parse(GET, `uri=${tileAt('clean', '3aab')}`), await setup(events), deps)
+		).rejects.toBeInstanceOf(NotFound);
+	});
+
+	it('an author who could not be checked is unavailable, not missing and not shown', async () => {
+		await expect(
+			run(GET, parse(GET, `uri=${tileAt('unknown', '3aaa')}`), await setup(events), deps)
+		).rejects.toBeInstanceOf(Unavailable);
+	});
+
+	it('a complete answer is not marked incomplete', async () => {
+		const result = await run(POPULAR, parse(POPULAR), await setup([events[0]]), { authors });
+		expect(result.incomplete).toBeUndefined();
+	});
+});

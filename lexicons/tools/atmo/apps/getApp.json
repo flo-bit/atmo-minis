@@ -1,0 +1,44 @@
+{
+	"lexicon": 1,
+	"id": "tools.atmo.apps.getApp",
+	"defs": {
+		"main": {
+			"type": "query",
+			"description": "One mini-app with its install count.",
+			"parameters": {
+				"type": "params",
+				"properties": {
+					"uri": {
+						"type": "string",
+						"format": "at-uri",
+						"description": "The at-URI of its ing.dasl.masl record, with the account as a DID."
+					}
+				},
+				"required": ["uri"]
+			},
+			"output": {
+				"encoding": "application/json",
+				"schema": {
+					"type": "object",
+					"required": ["app"],
+					"properties": {
+						"app": {
+							"type": "ref",
+							"ref": "tools.atmo.apps.defs#appView"
+						}
+					}
+				}
+			},
+			"errors": [
+				{
+					"name": "NotFound",
+					"description": "No such mini-app, or it is not shown."
+				},
+				{
+					"name": "Unavailable",
+					"description": "Its author could not be checked just now; try again."
+				}
+			]
+		}
+	}
+}

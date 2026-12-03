@@ -1,0 +1,51 @@
+{
+	"lexicon": 1,
+	"id": "tools.atmo.apps.listByAuthor",
+	"defs": {
+		"main": {
+			"type": "query",
+			"description": "One account's mini-apps, newest first. Only mini-apps that can run, each once, by accounts that carry no moderation label; a page can hold fewer than `limit` while `cursor` is present.",
+			"parameters": {
+				"type": "params",
+				"properties": {
+					"actor": {
+						"type": "string",
+						"format": "did",
+						"description": "The account, as a DID."
+					},
+					"limit": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 50,
+						"default": 25
+					},
+					"cursor": {
+						"type": "string",
+						"maxLength": 512,
+						"description": "From the previous page of the same method."
+					}
+				},
+				"required": ["actor"]
+			},
+			"output": {
+				"encoding": "application/json",
+				"schema": {
+					"type": "object",
+					"required": ["apps"],
+					"properties": {
+						"apps": {
+							"type": "array",
+							"items": {
+								"type": "ref",
+								"ref": "tools.atmo.apps.defs#appView"
+							}
+						},
+						"cursor": {
+							"type": "string"
+						}
+					}
+				}
+			}
+		}
+	}
+}
