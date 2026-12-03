@@ -62,7 +62,8 @@ export function coveredCard(
 		rkey: card.rkey,
 		installs: card.installs,
 		...(card.createdAt ? { createdAt: card.createdAt } : {}),
-		author,
+		// Who, and nothing a label could be about: no avatar, no display name.
+		author: { did: author.did, ...(author.handle ? { handle: author.handle } : {}) },
 		covered: { reason: decision.warning, labels: decision.labels }
 	};
 }

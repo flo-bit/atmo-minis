@@ -163,7 +163,11 @@ describe('moderation on lists', () => {
 		takendown: { labels: ['!takedown'] },
 		hidden: { labels: ['!hide'] },
 		adult: { labels: ['porn'] },
-		warned: { labels: ['!warn'] },
+		warned: {
+			labels: ['!warn'],
+			displayName: 'Warned',
+			avatar: 'https://cdn.bsky.app/img/avatar/plain/x/y'
+		},
 		// Adult content in Bluesky, and so off lists while adult content is off.
 		graphic: { labels: ['graphic-media'] },
 		spam: { labels: ['spam'] },
@@ -198,7 +202,7 @@ describe('moderation on lists', () => {
 		}
 	);
 
-	it('a covered card keeps its place with nothing of the mini-app but who made it and why', async () => {
+	it('a covered card keeps its place with nothing of the mini-app but who made it (did, handle) and why', async () => {
 		const index = await setup(events);
 		const { tiles } = await listTiles(
 			index,

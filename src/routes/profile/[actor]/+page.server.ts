@@ -8,7 +8,7 @@ import { index } from '#lib/server/contrail/runtime.js';
 import { cachedRead, listTtl } from '#lib/server/edge-cache.js';
 import { pageLimited } from '#lib/server/rate-limit.js';
 import { viewerDid } from '#lib/server/repo.js';
-import { authorView, listTiles } from '#lib/server/tiles.js';
+import { authorView, listTiles, type AuthorView } from '#lib/server/tiles.js';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ params, fetch, getClientAddress }) => {
@@ -37,8 +37,10 @@ export const load: PageServerLoad = async ({ params, fetch, getClientAddress }) 
 		: viewer
 			? await read()
 			: await cachedRead(`author:${did}`, listTtl(60), read);
-	const profile = authorView(author);
 	const warning = page.action === 'warn' ? page.warning : undefined;
+	// A label covers the account: its avatar is not sent either.
+	const shown = authorView(author);
+	const profile: AuthorView = warning ? { ...shown, avatar: undefined } : shown;
 	return {
 		pageTitle: profile.displayName || (profile.handle ? `@${profile.handle}` : 'Account'),
 		pageDescription: `Mini-apps by ${profile.handle ? `@${profile.handle}` : did}.`,

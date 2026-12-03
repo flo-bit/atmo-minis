@@ -44,7 +44,11 @@ beforeEach(async () => {
 		takendown: { labels: ['!takedown'] },
 		adult: { labels: ['porn'] },
 		graphic: { labels: ['graphic-media'] },
-		warned: { labels: ['!warn'] },
+		warned: {
+			labels: ['!warn'],
+			displayName: 'Warned',
+			avatar: 'https://cdn.bsky.app/img/avatar/plain/x/y'
+		},
 		spam: { labels: ['spam'] },
 		scam: { labels: ['scam'] },
 		gone: 'gone',
@@ -128,6 +132,11 @@ describe('a mini-app’s page', () => {
 		expect((await tileOf()).icon).toBeUndefined();
 		expect((await app('graphic')).tile).toMatchObject({ name: '', screenshots: [] });
 		expect((await app('warned')).tile).toMatchObject({ name: 'warned game' });
+		// Who made a covered one: no avatar or display name.
+		expect((await app('warned')).author).toEqual({
+			did: did('warned'),
+			handle: `${did('warned').slice(8, 14)}.test`
+		});
 		state.viewer = did('adult');
 		const own = await app('adult');
 		expect(own.locked).toBe(false);
@@ -192,6 +201,7 @@ describe('an author’s page', () => {
 		const data = await profile('warned');
 		expect(data.unlisted).toBeUndefined();
 		expect(data.covered).toBe(true);
+		expect((data.profile as { avatar?: string }).avatar).toBeUndefined();
 		const { tiles } = data.list as { tiles: { covered?: { reason: string }; name?: string }[] };
 		expect(tiles).toHaveLength(1);
 		expect(tiles[0].covered?.reason).toBe('Content warning');

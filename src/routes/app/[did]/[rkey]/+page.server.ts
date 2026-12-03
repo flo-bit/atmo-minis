@@ -51,7 +51,13 @@ export const load: PageServerLoad = async ({ params, fetch, url }) => {
 		ogImageAlt: warning ? undefined : (tile.screenshots[0]?.label ?? tile.name),
 		noindex: !!warning,
 		tile,
-		author: authorView(author),
+		// Covered: who, and nothing a label could be about (no avatar, no display name).
+		author: warning
+			? {
+					did: author.did,
+					...(author.state === 'known' && author.handle ? { handle: author.handle } : {})
+				}
+			: authorView(author),
 		warning,
 		locked,
 		installed,

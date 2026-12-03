@@ -36,9 +36,37 @@ describe('who published a mini-app', () => {
 			state: 'known',
 			handle: 'alice.test',
 			displayName: 'Alice',
-			avatar: 'https://cdn.bsky.app/img/avatar/plain/x/y',
+			// A label covers the account: its avatar is not shown.
 			labels: ['porn']
 		});
+	});
+
+	it('a label on the profile record covers the avatar, not what the account publishes', async () => {
+		const self = (name: string) => `at://${did(name)}/app.bsky.actor.profile/self`;
+		const avatar = 'https://cdn.bsky.app/img/avatar/plain/x/y';
+		const fetcher = answering([
+			profile('alice', { avatar, labels: [{ val: 'sexual', uri: self('alice') }] }),
+			profile('bob', {
+				avatar,
+				labels: [
+					{ val: '!no-unauthenticated', uri: self('bob'), src: did('bob') },
+					{ val: '!hide', uri: self('bob') }
+				]
+			}),
+			profile('carol', { avatar, labels: [{ val: 'graphic-media', uri: did('carol') }] }),
+			profile('dave', { avatar, labels: [{ val: 'bot', uri: self('dave') }] })
+		]);
+		const found = await loadAuthors([did('alice'), did('bob'), did('carol'), did('dave')], {
+			fetch: fetcher
+		});
+		const of = (name: string) => found.get(did(name)) as { labels: string[]; avatar?: string };
+		expect(of('alice')).toMatchObject({ labels: [] });
+		expect(of('alice').avatar).toBeUndefined();
+		// Hiding, and asking for signed-in readers only, count wherever they are.
+		expect(of('bob').labels.sort()).toEqual(['!hide', '!no-unauthenticated']);
+		expect(of('carol')).toMatchObject({ labels: ['graphic-media'] });
+		expect(of('carol').avatar).toBeUndefined();
+		expect(of('dave')).toMatchObject({ labels: [], avatar });
 	});
 
 	it('an account the API leaves out is gone, not clean', async () => {

@@ -133,6 +133,40 @@ export function extractAccountLabels(labels: unknown, now = Date.now()): string[
 }
 
 /**
+ * The labels Bluesky's API gives with a profile, by what they are on: the account itself (no
+ * `uri`, or the DID), or its profile record (`app.bsky.actor.profile`: the avatar, banner and
+ * name). As in Bluesky, a label on the profile record says something about those, not about
+ * what the account publishes: of those only the hiding ones, and `!no-unauthenticated` (which
+ * is a self-label on the profile record), count for its mini-apps.
+ */
+export function splitAccountLabels(
+	labels: unknown,
+	did: string,
+	now = Date.now()
+): { account: string[]; profile: string[] } {
+	if (!Array.isArray(labels)) return { account: [], profile: [] };
+	const onProfile = (entry: unknown) => {
+		const uri = entry && typeof entry === 'object' ? (entry as { uri?: unknown }).uri : undefined;
+		return typeof uri === 'string' && uri.startsWith(`at://${did}/app.bsky.actor.profile/`);
+	};
+	return {
+		account: extractAccountLabels(
+			labels.filter((entry) => !onProfile(entry)),
+			now
+		),
+		profile: extractAccountLabels(labels.filter(onProfile), now)
+	};
+}
+
+/** Of a profile record's labels, the ones that count for the account's mini-apps. */
+export const countsForContent = (label: string) =>
+	HIDE_LABELS.has(label) || label === NO_UNAUTHENTICATED;
+
+/** Whether a label covers a picture or a name: an author's avatar is not shown with one. */
+export const coversPicture = (label: string) =>
+	HIDE_LABELS.has(label) || Object.hasOwn(LABELS, label);
+
+/**
  * What is known of an author. `unknown`: the lookup failed, so nothing is known. `gone`: there
  * is no such account to show (taken down, suspended, deactivated, deleted, or never seen).
  */

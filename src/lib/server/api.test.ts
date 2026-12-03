@@ -207,7 +207,11 @@ describe('moderation in the API', () => {
 	];
 	const special = authorsOf({
 		hidden: { labels: ['!hide'] },
-		adult: { labels: ['porn'] },
+		adult: {
+			labels: ['porn'],
+			displayName: 'Adult',
+			avatar: 'https://cdn.bsky.app/img/avatar/plain/x/y'
+		},
 		graphic: { labels: ['graphic-media'] },
 		spam: { labels: ['spam'] },
 		gone: 'gone',

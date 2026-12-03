@@ -105,7 +105,7 @@ export type Shown = TileCard & { author: AuthorView };
  * name, no picture) until the reader asks for it.
  */
 export type Covered = Pick<TileCard, 'uri' | 'cid' | 'did' | 'rkey' | 'installs' | 'createdAt'> & {
-	author: AuthorView;
+	author: Pick<AuthorView, 'did' | 'handle'>;
 	covered: { reason: string; labels: string[] };
 };
 export type Listed = Shown | Covered;

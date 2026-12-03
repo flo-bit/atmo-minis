@@ -1,4 +1,4 @@
-import { extractAccountLabels, type Author } from '../moderation.js';
+import { countsForContent, coversPicture, splitAccountLabels, type Author } from '../moderation.js';
 import { DID } from '../site.js';
 
 // Who published a mini-app, and the labels on that account: from Bluesky's public API, which
@@ -73,14 +73,18 @@ async function ask(dids: string[], fetcher: Fetch): Promise<Map<string, Author>>
 		// A label list that is not a list is not "no labels".
 		if (profile.labels !== undefined && !Array.isArray(profile.labels)) continue;
 		const displayName = text(profile.displayName)?.slice(0, 100);
-		const avatar = text(profile.avatar);
+		const labels = splitAccountLabels(profile.labels, did);
+		// An avatar a label covers (on the account, or on the profile record) is not shown at all.
+		const avatar = [...labels.account, ...labels.profile].some(coversPicture)
+			? undefined
+			: text(profile.avatar);
 		found.set(did, {
 			did,
 			state: 'known',
 			...(handle && handle !== 'handle.invalid' ? { handle } : {}),
 			...(displayName ? { displayName } : {}),
 			...(avatar?.startsWith('https://cdn.bsky.app/') ? { avatar } : {}),
-			labels: extractAccountLabels(profile.labels)
+			labels: [...new Set([...labels.account, ...labels.profile.filter(countsForContent)])]
 		});
 	}
 	// The API leaves out accounts it does not show: taken down, suspended, deactivated, deleted.
