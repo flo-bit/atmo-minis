@@ -21,7 +21,12 @@ export default defineConfig({
 	],
 	optimizeDeps: {
 		exclude: ['cloudflare:workers'],
-		include: ['@sketchyicons/svelte', 'valibot']
+		include: [
+			'@sketchyicons/svelte',
+			'@sketchyicons/svelte/icons/layout-grid',
+			'@sketchyicons/svelte/icons/message-circle',
+			'valibot'
+		]
 	},
 	server: { preTransformRequests: false },
 	resolve: {

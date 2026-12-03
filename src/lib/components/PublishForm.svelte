@@ -22,21 +22,26 @@
 
 <script lang="ts">
 	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
 	import { Button, Icon, Input, Label, Select, Textarea } from '@atmo-dev/kit';
 	import { Camera, FolderOpen, ImagePlus } from '@sketchyicons/svelte';
-	import { requestPermissions } from '@svelte-atproto/oauth/client';
 	import { existingBlobs, haveBlob, publishTile } from '../apps.remote.js';
+	import { reauthOf, signInAgain } from '../auth.js';
 	import { selectFiles } from '../publish/files.js';
 	import { fromDrop, fromInput, type Source } from '../publish/folder.js';
 	import { MANIFEST_NAMES, parseManifest } from '../publish/manifest.js';
 	import { extensionOf, isPicture, letterIcon, sizesOf } from '../publish/pictures.js';
 	import { uploadAll, type Pending, type Progress } from '../publish/upload.js';
-	import { CAN_PUBLISH, MAX_FILE_BYTES, PUBLISH_SCOPES, imageUrl, tilePath } from '../site.js';
+	import { MAX_FILE_BYTES, imageUrl, tilePath } from '../site.js';
 	import { bytesLabel, category as cleanCategory } from '../tile.js';
 	import AppIcon from './AppIcon.svelte';
 	import Preview from './Preview.svelte';
 
-	let { canPublish, existing }: { canPublish: boolean; existing?: Existing } = $props();
+	let {
+		canPublish,
+		canPost = true,
+		existing
+	}: { canPublish: boolean; canPost?: boolean; existing?: Existing } = $props();
 
 	type Picture = { src: string; sizes?: string; purpose?: string; label?: string };
 	type Upload = { bytes: Uint8Array; type: string; url: string };
@@ -252,17 +257,20 @@
 		}
 	}
 
-	let asking = $state(false);
-	async function allow() {
-		asking = true;
-		problem = '';
+	// A session from before sign-in asked for everything cannot publish: it signs in again,
+	// keeping its choice about posting to Bluesky.
+	let reauth = $state<App.Error>();
+	let signingIn = $state(false);
+	async function again() {
+		const viewer = page.data.viewer as { did: string; handle?: string } | null;
+		if (!viewer || signingIn) return;
+		signingIn = true;
 		try {
-			await requestPermissions(PUBLISH_SCOPES.join(' '), { requirements: [...CAN_PUBLISH] });
-			// Already granted, or granted without leaving (development).
-			location.reload();
+			await signInAgain(viewer, reauth?.posting ?? canPost);
 		} catch (cause) {
-			asking = false;
-			problem = cause instanceof Error ? cause.message : 'The permission was not given.';
+			problem = cause instanceof Error ? cause.message : 'Could not sign in.';
+		} finally {
+			signingIn = false;
 		}
 	}
 
@@ -376,6 +384,7 @@
 		} catch (cause) {
 			failed = true;
 			uploaded = done.size > 0;
+			reauth = reauthOf(cause);
 			problem =
 				(cause as { body?: { message?: string } })?.body?.message ||
 				(cause instanceof Error && cause.message) ||
@@ -430,11 +439,7 @@
 
 {#if !canPublish}
 	<div class="flex max-w-xl flex-col items-start gap-4">
-		<p class="text-base-600 dark:text-base-400">
-			Publishing writes the mini-app and its files to your account, where anyone can read them. That
-			needs your permission first.
-		</p>
-		<Button loading={asking} onclick={allow}>Allow publishing</Button>
+		<Button loading={signingIn} onclick={again}>Sign in again to publish</Button>
 		{#if problem}<p role="alert" class="text-sm text-red-700 dark:text-red-400">{problem}</p>{/if}
 	</div>
 {:else}
@@ -611,16 +616,20 @@
 							</span>
 						</div>
 					{/if}
-					{#if problem}
+					{#if problem && !reauth}
 						<p role="alert" class="text-sm text-red-700 dark:text-red-400">
 							{problem}
 							{#if failed && uploaded}What was uploaded is kept.{/if}
 						</p>
 					{/if}
 					<div class="flex items-center gap-3">
-						<Button type="submit" loading={busy} disabled={!ready}>
-							{failed ? 'Try again' : existing ? 'Save' : 'Publish'}
-						</Button>
+						{#if reauth}
+							<Button loading={signingIn} onclick={again}>{reauth.message}</Button>
+						{:else}
+							<Button type="submit" loading={busy} disabled={!ready}>
+								{failed ? 'Try again' : existing ? 'Save' : 'Publish'}
+							</Button>
+						{/if}
 						{#if existing}
 							<Button variant="ghost" href={tilePath(existing.did, existing.rkey)}>Cancel</Button>
 						{/if}

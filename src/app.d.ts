@@ -7,6 +7,13 @@ declare global {
 			client: Client | null;
 			did: Did | null;
 		}
+		interface Error {
+			message: string;
+			/** A write was refused for want of a permission: signing in again asks for it. */
+			reauth?: 'publish' | 'post';
+			/** With `reauth`: whether the session can post to Bluesky now. */
+			posting?: boolean;
+		}
 		interface PageData {
 			pageTitle?: string;
 			pageDescription?: string;

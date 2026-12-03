@@ -2,6 +2,7 @@ import { error, json } from '@sveltejs/kit';
 import { isBlobRef } from '#lib/publish/record.js';
 import { BodyError, readBody } from '#lib/server/body.js';
 import { overLimit } from '#lib/server/rate-limit.js';
+import { needsSignIn } from '#lib/server/reauth.js';
 import { viewer } from '#lib/server/repo.js';
 import { MAX_FILE_BYTES } from '#lib/site.js';
 import type { RequestHandler } from './$types';
@@ -35,7 +36,7 @@ export const POST: RequestHandler = async ({ request, url }) => {
 	if (request.headers.get('content-type') !== 'application/octet-stream')
 		error(415, 'Send the file as application/octet-stream');
 	const repo = viewer();
-	if (!(await repo.can('publish'))) error(403, 'Publishing needs your permission first.');
+	if (!(await repo.can('publish'))) needsSignIn('publish', await repo.can('post'));
 	// A place is taken before anything else is awaited, and only then is the file counted: a
 	// "busy, try again" costs nothing of the account's 300 a minute.
 	const mine = perAccount.get(repo.did) ?? 0;

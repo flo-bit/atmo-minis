@@ -10,7 +10,7 @@
 <div class="flex w-full flex-col gap-6 px-5 py-8 sm:px-8">
 	<h1 class="text-xl font-semibold">New mini-app</h1>
 	{#if data.viewer}
-		<PublishForm canPublish={data.canPublish} />
+		<PublishForm canPublish={data.canPublish} canPost={data.viewer.canPost} />
 	{:else}
 		<div class="flex flex-col items-start gap-4">
 			<p class="text-base-600 dark:text-base-400">Sign in to publish a mini-app.</p>

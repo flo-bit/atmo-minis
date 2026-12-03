@@ -7,7 +7,7 @@ vi.mock('#lib/server/mock.js', () => ({
 	MOCK_DID: 'did:plc:mockmockmockmockmockmock',
 	mockActive: () => false,
 	mockEnabled: () => true,
-	mockGrantPublishing: () => {}
+	mockCookieFor: () => 'install'
 }));
 vi.mock('#lib/atproto/index.js', () => ({
 	getAuth: () => ({

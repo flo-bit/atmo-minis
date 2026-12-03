@@ -15,9 +15,11 @@
 		type IconRailItem
 	} from '@atmo-dev/kit';
 	import { House, LayoutGrid, LogIn, Plus, Search } from '@sketchyicons/svelte';
-	import { login, logout } from '@svelte-atproto/oauth/client';
+	import { logout } from '@svelte-atproto/oauth/client';
+	import { signIn } from '#lib/auth.js';
 	import { legalFooterLinks } from '#lib/legal.js';
-	import { SITE_NAME, loginScopes, profilePath } from '#lib/site.js';
+	import { loginPermissions } from '#lib/permissions.js';
+	import { SITE_NAME, profilePath } from '#lib/site.js';
 	import { tileHost, ui } from '#lib/ui.svelte.js';
 	import type { LayoutProps } from './$types';
 
@@ -123,8 +125,6 @@
 	bind:open={ui.login}
 	{searchActors}
 	persistRecentAccounts
-	login={async (handle) => {
-		await login(handle, { scope: loginScopes.join(' ') });
-		return true;
-	}}
+	permissions={loginPermissions}
+	login={(handle, _actor, options) => signIn(handle, options)}
 />

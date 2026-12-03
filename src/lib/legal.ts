@@ -94,7 +94,7 @@ export const legalDocuments: Record<'terms' | 'privacy' | 'imprint', LegalDocume
 				title: 'Signing in',
 				paragraphs: [
 					'Your account provider handles sign-in directly; we never receive your password. We store your account identifier and session tokens in a Cloudflare D1 database to keep you signed in and to do what you ask for. Temporary sign-in state is kept in Cloudflare KV for ten minutes. Signing out deletes your session, and a session not used for 400 days is deleted.',
-					'Sign-in asks for permission to create and delete install records. Permission to publish mini-app records and upload their files is asked for only when you first publish.'
+					'Sign-in asks for permission to create and delete install records, to publish mini-app records and upload their files, and, unless you switch it off, to post to Bluesky and upload a post’s link picture. We post only when you press Post.'
 				]
 			},
 			{
@@ -109,7 +109,8 @@ export const legalDocuments: Record<'terms' | 'privacy' | 'imprint', LegalDocume
 				id: 'publishing',
 				title: 'Publishing',
 				paragraphs: [
-					'A folder you choose stays in your browser until you press Publish. Its preview runs from your browser’s memory. On Publish, each file passes through our server to your account provider, where it is stored as a public file; we keep no copy.'
+					'A folder you choose stays in your browser until you press Publish. Its preview runs from your browser’s memory. On Publish, each file passes through our server to your account provider, where it is stored as a public file; we keep no copy.',
+					'A Bluesky post you write here passes through our server to your account provider with the mini-app’s link card, whose picture our server takes from cdn.bsky.app; we keep no copy.'
 				]
 			},
 			{

@@ -13,13 +13,15 @@ import {
 } from './publish/record.js';
 import { index, notify } from './server/contrail/runtime.js';
 import { NotAvailable, setInstall } from './server/installs.js';
+import { cardPicture, writePost } from './server/post.js';
 import { MOCK_DID } from './server/mock.js';
 import { moreTiles as more } from './server/more.js';
+import { needsSignIn } from './server/reauth.js';
 import { viewer, viewerDid } from './server/repo.js';
 import { readerChoices } from './server/choices.js';
 import { overLimit, pageLimited } from './server/rate-limit.js';
 import { getTile, uncovered, type Shown } from './server/tiles.js';
-import { CID, RKEY, TILE, tileUri } from './site.js';
+import { CID, DID, RKEY, TILE, tileUri } from './site.js';
 
 const tile = v.pipe(
 	v.string(),
@@ -100,7 +102,7 @@ function build<T>(make: () => T): T {
 }
 
 async function mayPublish(repo: ReturnType<typeof viewer>) {
-	if (!(await repo.can('publish'))) error(403, 'Publishing needs your permission first.');
+	if (!(await repo.can('publish'))) needsSignIn('publish', await repo.can('post'));
 }
 
 /**
@@ -210,5 +212,65 @@ export const deleteTile = command(
 		if (!(await repo.get(TILE, input.rkey))) error(404, 'Mini-app not found');
 		await repo.remove(TILE, input.rkey);
 		await repo.changed([tileUri(repo.did, input.rkey)]);
+	}
+);
+
+const facet = v.object({
+	index: v.object({
+		byteStart: v.pipe(v.number(), v.integer(), v.minValue(0)),
+		byteEnd: v.pipe(v.number(), v.integer(), v.minValue(0))
+	}),
+	features: v.pipe(
+		v.array(
+			v.variant('$type', [
+				v.object({
+					$type: v.literal('app.bsky.richtext.facet#link'),
+					uri: v.pipe(v.string(), v.maxLength(3000))
+				}),
+				v.object({
+					$type: v.literal('app.bsky.richtext.facet#tag'),
+					tag: v.pipe(v.string(), v.maxLength(640))
+				}),
+				v.object({
+					$type: v.literal('app.bsky.richtext.facet#mention'),
+					did: v.pipe(v.string(), v.regex(DID))
+				})
+			])
+		),
+		v.maxLength(3)
+	)
+});
+
+/**
+ * A Bluesky post about a mini-app from the signed-in account, with its link card, written by
+ * this server as every other write is. Not for a mini-app a label covers.
+ */
+export const postTile = command(
+	v.object({
+		uri: tile,
+		text: v.pipe(v.string(), v.maxBytes(3000)),
+		facets: v.pipe(v.array(facet), v.maxLength(50)),
+		languages: v.optional(
+			v.pipe(
+				v.array(v.pipe(v.string(), v.regex(/^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{1,8})*$/))),
+				v.maxLength(3)
+			)
+		),
+		/** Whether the post has the mini-app's card: the author may have removed it. */
+		card: v.boolean()
+	}),
+	async ({ uri, ...input }) => {
+		const repo = viewer();
+		const { did, rkey } = parseTilePointer(uri)!;
+		const found = await getTile(await index(), did, rkey, {
+			signedIn: true,
+			choices: await readerChoices(repo.did)
+		});
+		if (!found || found.verdict.action === 'hide') error(404, 'This mini-app is not available.');
+		const { fetch } = getRequestEvent();
+		const written = await writePost(repo, input, found, () =>
+			cardPicture(found.tile.preview, fetch)
+		);
+		return { uri: written.uri };
 	}
 );

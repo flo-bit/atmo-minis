@@ -4,6 +4,7 @@ import { dev } from '$app/env';
 import { env } from 'cloudflare:workers';
 import config from '../contrail.config.js';
 import { fileCid, manifestCid } from '../publish/record.js';
+import { BLUESKY_SCOPE, TILE } from '../site.js';
 import { pinAuthor } from './authors.js';
 import { index } from './contrail/runtime.js';
 import type { Listed, Repo } from './repo.js';
@@ -20,7 +21,6 @@ export const MOCK_COOKIE = 'mock_account';
 
 const records = new Map<string, Listed>();
 const blobs = new Map<string, { mimeType: string; size: number }>();
-let publishing = false;
 let clock = 0;
 
 const B32 = '234567abcdefghijklmnopqrstuvwxyz';
@@ -37,8 +37,24 @@ function tid() {
 
 /** Never outside `vite dev`, whatever the environment says. */
 export const mockEnabled = () => dev && !!(env as { MOCK_ACCOUNT?: string }).MOCK_ACCOUNT;
-export const mockActive = (cookies: Cookies) => mockEnabled() && cookies.get(MOCK_COOKIE) === '1';
-export const mockGrantPublishing = () => void (publishing = true);
+
+/** What the pretend account's sign-in gave, in its cookie: `1` is a sign-in from before. */
+export type MockGrant = 'install' | 'publish' | 'post';
+const GRANTS: MockGrant[] = ['install', 'publish', 'post'];
+export const mockGrants = (cookies: Cookies): MockGrant[] => {
+	const value = cookies.get(MOCK_COOKIE);
+	if (value === '1') return ['install'];
+	return (value?.split('.') ?? []).filter((g): g is MockGrant => GRANTS.includes(g as MockGrant));
+};
+export const mockActive = (cookies: Cookies) => mockEnabled() && mockGrants(cookies).length > 0;
+/** The cookie for a sign-in that asked for `scope`: what a real account server would grant. */
+export function mockCookieFor(scope: string): string {
+	const asked = scope.split(' ');
+	const grants: MockGrant[] = ['install'];
+	if (asked.includes(`repo:${TILE}`)) grants.push('publish');
+	if (asked.includes(BLUESKY_SCOPE)) grants.push('post');
+	return grants.join('.');
+}
 
 function sniff(bytes: Uint8Array) {
 	const [a, b, c, d] = bytes;
@@ -57,7 +73,7 @@ async function write(collection: string, rkey: string, value: Record<string, unk
 	return { uri, cid: cid ?? '' };
 }
 
-export function mockRepo(): Repo {
+export function mockRepo(grants: MockGrant[]): Repo {
 	pinAuthor({ did: MOCK_DID, state: 'known', handle: 'you.test', labels: [] });
 	return {
 		did: MOCK_DID,
@@ -70,6 +86,12 @@ export function mockRepo(): Repo {
 		create: (collection, record) => write(collection, tid(), record),
 		put: (collection, rkey, record) => write(collection, rkey, record),
 		remove: async (collection, rkey) => void (await write(collection, rkey, null)),
+		async uploadImage(bytes) {
+			const cid = await fileCid(bytes);
+			const stored = { mimeType: sniff(bytes), size: bytes.length };
+			blobs.set(cid, stored);
+			return { $type: 'blob', ref: { $link: cid }, ...stored };
+		},
 		async upload(bytes) {
 			// A slow account server, so that progress can be seen.
 			await new Promise((resolve) => setTimeout(resolve, 120));
@@ -96,6 +118,6 @@ export function mockRepo(): Repo {
 			});
 			await ingestRecords(db, events, contrail.config);
 		},
-		can: async (what) => what === 'install' || publishing
+		can: async (what) => grants.includes(what)
 	};
 }

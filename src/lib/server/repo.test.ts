@@ -52,3 +52,26 @@ describe('uploading a file to the account’s server', () => {
 		});
 	});
 });
+
+describe('a write the session has no permission for', () => {
+	it('says to sign in again, for publishing or for posting', async () => {
+		const refusing = {
+			post: async () => ({
+				ok: false,
+				status: 403,
+				data: { error: 'InsufficientScope' },
+				headers: new Headers()
+			})
+		};
+		await expect(uploadBlob(refusing as never, new Uint8Array(1))).rejects.toMatchObject({
+			status: 403,
+			body: { message: 'Sign in again to publish.', reauth: 'publish' }
+		});
+		await expect(
+			uploadBlob(refusing as never, new Uint8Array(1), undefined, {
+				type: 'image/jpeg',
+				missing: 'post'
+			})
+		).rejects.toMatchObject({ status: 403, body: { reauth: 'post' } });
+	});
+});

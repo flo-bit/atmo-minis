@@ -32,8 +32,12 @@ export const sendToAccount: Send = async (bytes) => {
 			continue;
 		}
 		if (!response.ok) {
-			const body = (await response.json().catch(() => ({}))) as { message?: string };
-			throw new Error(body.message || `Upload failed (${response.status}).`);
+			const body = (await response.json().catch(() => ({}))) as App.Error;
+			// Kept as a remote function's error is, so the form handles both alike.
+			throw Object.assign(new Error(body.message || `Upload failed (${response.status}).`), {
+				status: response.status,
+				body
+			});
 		}
 		return response.json();
 	}

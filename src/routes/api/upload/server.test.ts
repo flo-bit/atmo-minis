@@ -13,7 +13,7 @@ vi.mock('#lib/server/repo.js', async () => {
 			if (!state.signedIn) error(401, 'Sign in to continue');
 			return {
 				did: state.did,
-				can: async () => state.mayPublish,
+				can: async (what: string) => (what === 'post' ? false : state.mayPublish),
 				upload: async (bytes: Uint8Array) => {
 					state.uploaded.push(bytes);
 					return {
@@ -87,11 +87,15 @@ async function upload(
 		} as never) as Promise<Response>
 	).then(
 		(response) => response.status,
-		(cause) => (cause as { status?: number }).status ?? 500
+		(cause) => {
+			refused = (cause as { body?: App.Error }).body;
+			return (cause as { status?: number }).status ?? 500;
+		}
 	);
 	return { status, seen };
 }
 
+let refused: App.Error | undefined;
 const bytes = (size: number) => new Uint8Array(size).fill(7);
 
 beforeEach(() => {
@@ -122,6 +126,13 @@ describe('/api/upload', () => {
 		state.mayPublish = false;
 		expect((await upload([bytes(1)])).status).toBe(403);
 		expect(state.uploaded).toHaveLength(0);
+		// An account that signed in before everything was asked for: it signs in again, keeping
+		// posting off as it had it.
+		expect(refused).toMatchObject({
+			message: 'Sign in again to publish.',
+			reauth: 'publish',
+			posting: false
+		});
 	});
 
 	it('needs the length first, and refuses a file over 10 MiB before reading any of it', async () => {

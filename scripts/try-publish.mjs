@@ -43,6 +43,8 @@ await page.getByRole('dialog').waitFor();
 await shot('sign-in-desktop-light', { fullPage: false });
 await page.getByPlaceholder('Handle').fill('you.test');
 await page.getByRole('dialog').getByRole('button', { name: 'Log in' }).click();
+// Everything at once; posting to Bluesky left on.
+await page.getByRole('button', { name: 'Continue to log in' }).click();
 // Signed in: the account menu takes the place of "Sign in". (The pretend account keeps what
 // an earlier run installed until the dev server restarts.)
 await page.getByText('Sign in to see the mini-apps you installed.').waitFor({ state: 'detached' });
@@ -91,13 +93,8 @@ await answered(() => page.getByRole('button', { name: /^Uninstall mu advent/ }).
 await page.reload({ waitUntil: 'networkidle' });
 log('library after uninstall:', await page.locator('main > div ul li a').count(), 'apps');
 
-// Publish: permission first, then the folder, the preview, and the record.
+// Publish: the folder, the preview, and the record. Sign-in gave every permission.
 await page.goto(base + '/new', { waitUntil: 'networkidle' });
-if (await page.getByRole('button', { name: 'Allow publishing' }).isVisible()) {
-	await shot('new-permission-desktop-light', { fullPage: false });
-	await page.getByRole('button', { name: 'Allow publishing' }).click();
-	await page.waitForLoadState('networkidle');
-}
 await page.getByText('Choose folder').waitFor();
 await page.waitForLoadState('networkidle');
 await page.waitForTimeout(1500);
@@ -123,6 +120,7 @@ await page.getByRole('button', { name: 'Publish' }).click();
 await page.waitForURL(/published=1/, { timeout: 60_000 });
 await page.waitForLoadState('networkidle');
 log('published at', page.url());
+log('offers to post it:', await page.getByText('Published. Post it?').isVisible());
 await shot('published-desktop-light');
 const published = page.url().split('?')[0];
 

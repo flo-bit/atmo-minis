@@ -33,17 +33,18 @@ Vite dev runs no cron. To catch up with the network, set `CRON_SECRET` in `.env`
 `POST /api/cron` with it in `X-Cron-Secret`. The first run after a backfill reads through the
 stream since the export and can take the full 20 seconds; repeat until one returns at once.
 
-**Signing in uses real accounts and writes real records.** To try installing and publishing
-without one, set `MOCK_ACCOUNT=1` in `.env`: "Sign in" then signs in a pretend account
+**Signing in uses real accounts and writes real records.** To try installing, publishing and
+posting without one, set `MOCK_ACCOUNT=1` in `.env`: "Sign in" then signs in a pretend account
 (`@you.test`) whose records and files are kept in the dev server's memory and written straight
-into the local index. It exists only under `vite dev` (`src/lib/server/mock.ts`); a build has
+into the local index. It is granted what the sign-in asked for (posting only with its switch
+on), so both paths can be tried; a post it writes goes nowhere. It exists only under `vite dev` (`src/lib/server/mock.ts`); a build has
 no such account. A mini-app it publishes cannot be played, since its files are on no server.
 Re-run `pnpm backfill` on a fresh database (`rm -rf .wrangler/state/v3/d1`) to clear what it
 wrote. Snowglobe (`../../SNOWGLOBE.md`) is the way to test against real account servers; it is
 not wired up here.
 
 ```sh
-pnpm check && pnpm lint && pnpm test && pnpm build
+pnpm check && pnpm lint && pnpm test && pnpm build   # pnpm test runs pnpm test:browser too
 pnpm test:built                               # builds, then runs the built Worker's scheduled()
 node scripts/screenshots.mjs <dir>            # every page, phone and desktop, light and dark
 node scripts/try-publish.mjs <folder> <dir>   # install, library, publish, edit, delete (MOCK_ACCOUNT=1)
@@ -263,12 +264,23 @@ same, so the install keeps working). Load an installed mini-app by `subject.uri`
 whose record is deleted, taken down or hidden stays in its readers' libraries as "Not
 available", with Uninstall; their install records are theirs.
 
-Sign-in asks for `atproto` and `repo:ing.dasl.install?action=create&action=delete`. Publishing
-asks for `repo:ing.dasl.masl` and `blob:application/octet-stream` when first used. The reference
-account server checks a blob permission against the type an upload declares, not the one it
-then detects (`uploadBlob.ts` in `@atproto/pds`: `parseReqEncoding`), so that covers pictures and
-fonts sent as `application/octet-stream`. Other server software, and a real sign-in, are
-untried (see "Left to do"). The reference server also takes at most 1,000 uploads a day from an
+**Sign-in asks for everything at once** (`requiredScopes`, `getLoginScopes` in `src/lib/site.ts`):
+`atproto`, `repo:ing.dasl.install?action=create&action=delete`, `repo:ing.dasl.masl` and
+`blob:application/octet-stream`. The sign-in dialog lists them as "Mini-apps (required)" and
+"Post to Bluesky" (`include:app.bsky.authCreatePosts` and `blob:image/*`, for the post's card
+picture), a switch that is on by default (`src/lib/permissions.ts`, Kit's `LoginPermission`, as
+atmo.rsvp does it). The client metadata declares all six. No permission is asked for later.
+
+An account that signed in before this, or with posting off, lacks a permission. A write it is
+refused (the app's own check, or the account server's `insufficient_scope`) answers 403 with
+`reauth: 'publish' | 'post'` (`src/lib/server/reauth.ts`), and the page offers one "Sign in
+again to publish" (or "Sign in again" from the post dialog), which signs in with everything,
+keeping posting as the session had it for publishing and turning it on for posting.
+
+The reference account server checks a blob permission against the type an upload declares, not
+the one it then detects (`uploadBlob.ts` in `@atproto/pds`: `parseReqEncoding`), so that covers
+pictures and fonts sent as `application/octet-stream`. Other server software, and a real
+sign-in, are untried (see "Left to do"). The reference server also takes at most 1,000 uploads a day from an
 account.
 
 ## Publishing
@@ -320,7 +332,20 @@ this app differs from atile: source maps are left out, the size limits are enfor
 manifest holds only the lexicon's fields.
 
 Updating keeps the record key and `createdAt`, so installs keep pointing at it. Deleting
-removes the record. After publishing, "Post it" opens mu's composer with the link.
+removes the record.
+
+## Posting to Bluesky
+
+"Post to Bluesky" on a mini-app's page, and "Published. Post it?" right after publishing, open
+Kit's `PostComposerDialog` (`src/lib/components/PostButton.svelte`) with the mini-app's name and
+address, and its link card (name, description, picture). The post is written by this app's
+server (`postTile` in `src/lib/apps.remote.ts`, `src/lib/server/post.ts`), as an
+`app.bsky.feed.post` with an `app.bsky.embed.external` card; its picture is the first
+screenshot's JPEG from Bluesky's image CDN (at most 1,000,000 bytes), uploaded to the account,
+and left out if that fails. A card the author removed is not added back. Shown only to a
+signed-in account, and only for a mini-app nothing covers: a covered or locked one is refused
+by the server too. With posting switched off at sign-in, the button opens "Sign in again",
+which comes back with the composer open (`?post=1`).
 
 ## Public API
 
@@ -420,7 +445,8 @@ pnpm build && pnpm exec wrangler deploy
   playing the published mini-app with a test account, or Snowglobe, before launch. In
   particular: whether `blob:application/octet-stream` covers uploads the server detects as
   images or fonts, on bsky.social and on one other server software. If one refuses, ask for
-  `blob:*/*` (or the types `mime-detect` can give).
+  `blob:*/*` (or the types `mime-detect` can give). Posting to Bluesky with a link card, and
+  signing in again from a session without publishing, are tried only with the pretend account.
 - No moderator account yet (`MODERATOR_DIDS`): a takedown needs a deploy until there is one.
 - The legal texts are drafts (`legalReviewNeeded` in `src/lib/legal.ts`).
 - No `og.png` for pages without a picture of their own, and no sitemap.

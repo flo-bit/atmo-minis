@@ -14,17 +14,31 @@ export const MAX_FILE_BYTES = 10 * 1024 * 1024;
 export const MAX_TILE_BYTES = 25 * 1024 * 1024;
 export const MAX_FILES = 256;
 
-/** Writing and deleting install records, and nothing else. */
+/** Writing and deleting install records. */
 export const INSTALL_SCOPE = `repo:${INSTALL}?action=create&action=delete`;
 /**
- * Asked for when someone first publishes. Files are uploaded as `application/octet-stream`, as
- * `@dasl/atile` uploads them, so that is the only kind of upload asked for.
+ * Publishing: the mini-app's record, and its files. Files are uploaded as
+ * `application/octet-stream`, as `@dasl/atile` uploads them, so that is the only kind asked for.
  */
 export const PUBLISH_SCOPES = [`repo:${TILE}`, 'blob:application/octet-stream'] as const;
-/** What sign-in asks for. */
-export const loginScopes = ['atproto', INSTALL_SCOPE];
-/** Everything the app may ask for. */
-export const scopes = [...loginScopes, ...PUBLISH_SCOPES];
+/** What every sign-in asks for: installing and publishing. */
+export const requiredScopes = ['atproto', INSTALL_SCOPE, ...PUBLISH_SCOPES];
+
+export const POST = 'app.bsky.feed.post';
+/** Bluesky's own set for writing posts, and the link card's picture. Optional, on by default. */
+export const BLUESKY_SCOPE = 'include:app.bsky.authCreatePosts';
+export const BLUESKY_SCOPES = [BLUESKY_SCOPE, 'blob:image/*'] as const;
+
+/** Everything the app may ask for: what the client metadata declares. */
+export const scopes = [...requiredScopes, ...BLUESKY_SCOPES];
+
+/**
+ * What a sign-in asks for, given the optional scopes the person left switched on: the required
+ * ones always, and posting only when chosen. Nothing else, whatever is passed in.
+ */
+export function getLoginScopes(selected: readonly string[] = []): string[] {
+	return [...requiredScopes, ...(selected.includes(BLUESKY_SCOPE) ? BLUESKY_SCOPES : [])];
+}
 
 export const CAN_INSTALL = { type: 'repo', collection: INSTALL, action: 'create' } as const;
 export const CAN_PUBLISH = [
@@ -33,6 +47,8 @@ export const CAN_PUBLISH = [
 	{ type: 'repo', collection: TILE, action: 'delete' },
 	{ type: 'blob', mimeType: 'application/octet-stream' }
 ] as const;
+/** Posting. The card's picture is a bonus: a post goes out without it if its upload is refused. */
+export const CAN_POST = { type: 'repo', collection: POST, action: 'create' } as const;
 
 export const DID = /^did:(?:plc:[a-z2-7]{24}|web:[a-z0-9.-]{1,253})$/;
 export const RKEY = /^[A-Za-z0-9._:~-]{1,512}$/;
@@ -50,7 +66,3 @@ type Preset = 'feed_thumbnail' | 'feed_fullsize' | 'avatar_thumbnail' | 'avatar'
  */
 export const imageUrl = (did: string, cid: string, preset: Preset, format = 'webp') =>
 	`https://cdn.bsky.app/img/${preset}/plain/${did}/${cid}@${format}`;
-
-/** Where "Post it" opens a composer with the link in it: mu, Florian's Bluesky client. */
-export const postIntent = (url: string, name: string) =>
-	`https://mu.social/intent/compose?text=${encodeURIComponent(`${name}\n${url}`)}`;

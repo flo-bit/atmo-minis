@@ -4,7 +4,7 @@ import { render } from 'vitest-browser-svelte';
 import type { Shown } from '../tile.js';
 
 const more = vi.hoisted(() => vi.fn());
-vi.mock('../apps.remote.js', () => ({ moreTiles: more, uncover: vi.fn() }));
+vi.mock('../apps.remote.js', () => ({ moreTiles: more, uncover: vi.fn(), postTile: vi.fn() }));
 
 import TileGrid from './TileGrid.svelte';
 

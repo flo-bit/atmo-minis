@@ -4,13 +4,8 @@ import type { AtprotoAuth } from '@svelte-atproto/oauth/server';
 import { getAuth } from '#lib/atproto/index.js';
 import { API_METHODS } from '#lib/server/api-methods.js';
 import { CONTENT_SECURITY_POLICY } from '#lib/server/headers.js';
-import {
-	MOCK_COOKIE,
-	MOCK_DID,
-	mockActive,
-	mockEnabled,
-	mockGrantPublishing
-} from '#lib/server/mock.js';
+import { MOCK_COOKIE, MOCK_DID, mockActive, mockCookieFor, mockEnabled } from '#lib/server/mock.js';
+import { scopes } from '#lib/site.js';
 
 type Handle = AtprotoAuth['handle'];
 
@@ -26,7 +21,7 @@ function appendVary(headers: Headers, value: string) {
 	if (!parts.includes(value.toLowerCase())) headers.set('vary', `${current}, ${value}`);
 }
 
-/** Development only: the pretend account's sign-in, sign-out and permission request. */
+/** Development only: the pretend account's sign-in and sign-out. */
 const mock: Handle = async ({ event, resolve }) => {
 	const { url, cookies, request } = event;
 	// A response made here does not pass through SvelteKit's cookie handling.
@@ -34,18 +29,19 @@ const mock: Handle = async ({ event, resolve }) => {
 		'set-cookie': `${MOCK_COOKIE}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}`
 	});
 	if (request.method === 'POST' && url.pathname === '/oauth/login') {
-		const body = (await request.json().catch(() => ({}))) as { returnTo?: string };
+		const body = (await request.json().catch(() => ({}))) as {
+			returnTo?: string;
+			scope?: string | string[];
+		};
+		// It is granted what it asked for, as an account server would; nothing asked is everything.
+		const scope = [body.scope ?? scopes].flat().join(' ');
 		return json(
 			{ url: body.returnTo?.startsWith('/') ? body.returnTo : '/' },
-			{ headers: cookie('1', 86400) }
+			{ headers: cookie(mockCookieFor(scope), 86400) }
 		);
 	}
 	if (request.method === 'POST' && url.pathname === '/oauth/logout')
 		return json({ ok: true }, { headers: cookie('', 0) });
-	if (request.method === 'POST' && url.pathname === '/oauth/permissions') {
-		mockGrantPublishing();
-		return json({ url: null });
-	}
 	Object.assign(event.locals, {
 		session: null,
 		client: null,

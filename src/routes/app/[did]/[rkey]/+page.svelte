@@ -6,10 +6,12 @@
 	import { TilePlayer, parseTilePointer } from '@atmo-dev/kit/tiles';
 	import { Download, Flag, Pencil, Share2, Trash2 } from '@sketchyicons/svelte';
 	import { deleteTile } from '#lib/apps.remote.js';
+	import { reauthOf, signInAgain } from '#lib/auth.js';
 	import AppIcon from '#lib/components/AppIcon.svelte';
 	import InstallButton from '#lib/components/InstallButton.svelte';
+	import PostButton from '#lib/components/PostButton.svelte';
 	import ReportModal from '#lib/components/ReportModal.svelte';
-	import { SITE_URL, postIntent, profilePath, tilePath } from '#lib/site.js';
+	import { SITE_URL, profilePath, tilePath } from '#lib/site.js';
 	import { count, tileHost } from '#lib/ui.svelte.js';
 	import type { PageProps } from './$types';
 
@@ -32,6 +34,7 @@
 	let confirming = $state(false);
 	let deleting = $state(false);
 	let problem = $state('');
+	let reauth = $state<App.Error>();
 	let copied = $state(false);
 
 	async function share() {
@@ -55,6 +58,7 @@
 			await deleteTile({ rkey: tile.rkey });
 			await goto(authorHref, { refreshAll: true });
 		} catch (error) {
+			reauth = reauthOf(error);
 			problem = (error as { body?: { message?: string } })?.body?.message ?? 'Could not delete it.';
 			deleting = false;
 		}
@@ -66,10 +70,12 @@
 		<div
 			class="flex flex-wrap items-center justify-between gap-3 rounded-ui border border-base-300 px-4 py-3 dark:border-base-800"
 		>
-			<span class="text-sm font-medium">Published.</span>
-			<Button size="sm" href={postIntent(link, tile.name)} target="_blank" rel="noopener">
-				Post it
-			</Button>
+			{#if data.postable && data.viewer}
+				<span class="text-sm font-medium">Published. Post it?</span>
+				<PostButton {tile} viewer={data.viewer} label="Post it" size="sm" />
+			{:else}
+				<span class="text-sm font-medium">Published.</span>
+			{/if}
 		</div>
 	{/if}
 
@@ -110,6 +116,9 @@
 				<Icon img={Share2} size={18} />
 				{copied ? 'Link copied' : 'Share'}
 			</Button>
+			{#if data.postable && data.viewer && !page.url.searchParams.has('published')}
+				<PostButton {tile} viewer={data.viewer} />
+			{/if}
 			{#if data.mine}
 				<Button variant="ghost" href="{tilePath(tile.did, tile.rkey)}/edit">
 					<Icon img={Pencil} size={18} /> Edit
@@ -178,11 +187,20 @@
 	title="Delete {tile.name}?"
 	description="It is removed from your account. People who installed it can no longer open it."
 >
-	{#if problem}<p role="alert" class="mb-3 text-sm text-red-700 dark:text-red-400">
+	{#if problem && !reauth}<p role="alert" class="mb-3 text-sm text-red-700 dark:text-red-400">
 			{problem}
 		</p>{/if}
 	<div class="flex justify-end gap-2">
 		<Button variant="ghost" onclick={() => (confirming = false)}>Cancel</Button>
-		<Button loading={deleting} onclick={remove}>Delete</Button>
+		{#if reauth && data.viewer}
+			<Button
+				onclick={() =>
+					data.viewer && signInAgain(data.viewer, reauth?.posting ?? data.viewer.canPost)}
+			>
+				{reauth.message}
+			</Button>
+		{:else}
+			<Button loading={deleting} onclick={remove}>Delete</Button>
+		{/if}
 	</div>
 </Modal>

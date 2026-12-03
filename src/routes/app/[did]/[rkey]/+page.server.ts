@@ -1,6 +1,7 @@
 import { error, redirect } from '@sveltejs/kit';
 import { actorDid } from '#lib/server/actors.js';
 import { readerChoices } from '#lib/server/choices.js';
+import { mayPost } from '#lib/server/post.js';
 import { index } from '#lib/server/contrail/runtime.js';
 import { viewerDid } from '#lib/server/repo.js';
 import { authorView, getTile, listInstalls } from '#lib/server/tiles.js';
@@ -61,7 +62,9 @@ export const load: PageServerLoad = async ({ params, fetch, url }) => {
 		warning,
 		locked,
 		installed,
-		mine
+		mine,
+		// Posted to Bluesky from here only when nothing covers it, for the author too.
+		postable: !!viewer && mayPost(verdict)
 	};
 };
 
