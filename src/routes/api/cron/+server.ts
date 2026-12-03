@@ -1,6 +1,10 @@
 import { env } from 'cloudflare:workers';
+import { pruneD1Sessions } from '@svelte-atproto/oauth/server/stores/cloudflare';
 import { ingest } from '#lib/server/contrail/runtime.js';
 import type { RequestHandler } from './$types';
+
+// The minute cron (`contrail append-scheduled` patches the built Worker's `scheduled()` to post
+// here). It runs no sign-in (`hooks.server.ts`): ingestion needs none.
 
 const encoder = new TextEncoder();
 
@@ -18,16 +22,30 @@ async function matchesSecret(provided: string | null, expected: string): Promise
 	return diff === 0;
 }
 
+/** Once a day, in the cycle at 03:00 UTC. A cycle that is missed leaves it for the next day. */
+const pruneDue = (now: Date) => now.getUTCHours() === 3 && now.getUTCMinutes() === 0;
+
 export const POST: RequestHandler = async ({ request }) => {
 	const secret = (env as Env & { CRON_SECRET?: string }).CRON_SECRET;
 	if (!secret || !(await matchesSecret(request.headers.get('X-Cron-Secret'), secret)))
 		return new Response('Unauthorized', { status: 401 });
 	if (!env.DB) return new Response('Index unavailable', { status: 503 });
+	const started = new Date();
+	let ingested = true;
 	try {
 		await ingest(env.DB);
-		return new Response('OK');
 	} catch (cause) {
 		console.error('[index] Ingestion failed', cause);
-		return new Response('Ingestion failed', { status: 503 });
+		ingested = false;
 	}
+	// Sessions nobody used for 400 days, and logins that were never finished.
+	if (pruneDue(started) && env.OAUTH_DB) {
+		try {
+			const pruned = await pruneD1Sessions(env.OAUTH_DB);
+			console.info(`[sessions] Pruned ${pruned}`);
+		} catch (cause) {
+			console.error('[sessions] Pruning failed', cause);
+		}
+	}
+	return ingested ? new Response('OK') : new Response('Ingestion failed', { status: 503 });
 };

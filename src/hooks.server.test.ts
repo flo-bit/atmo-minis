@@ -92,3 +92,19 @@ describe('the public API', () => {
 		expect(state.authRan).toBe(2);
 	});
 });
+
+describe('the scheduled run', () => {
+	it('runs no sign-in, so that ingestion does not depend on it, and is kept by nobody', async () => {
+		const locals: Record<string, unknown> = {};
+		const res = await request('/api/cron', () => new Response('OK'), locals);
+		expect(state.authRan).toBe(0);
+		expect(locals).toEqual({ session: null, client: null, did: null });
+		expect(res.headers.get('cache-control')).toBe('private, no-store');
+	});
+
+	it('only that path', async () => {
+		await request('/api/cron/x', () => new Response('OK'));
+		await request('/api/upload', () => new Response('OK'));
+		expect(state.authRan).toBe(2);
+	});
+});

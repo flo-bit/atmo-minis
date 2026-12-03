@@ -16,6 +16,7 @@
 		"lint": "prettier --check . && eslint .",
 		"format": "prettier --write .",
 		"test": "vitest --run",
+		"test:built": "pnpm build && vitest --run --config vitest.built.config.ts",
 		"test:unit": "vitest",
 		"gen": "wrangler types",
 		"backfill": "contrail backfill --config src/lib/contrail.config.ts --alluvium"

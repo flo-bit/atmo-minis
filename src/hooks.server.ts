@@ -15,6 +15,8 @@ type Handle = AtprotoAuth['handle'];
 
 const PRIVATE_PATH = /^\/(?:library(?:\/|$)|new(?:\/|$)|api\/|oauth\/)|\/edit(?:\/|$)/;
 const API_PATHS = new Set<string>(API_METHODS.map((method) => `/xrpc/${method}`));
+/** The scheduled run (its own secret, `routes/api/cron`): ingestion needs no sign-in. */
+const CRON_PATH = '/api/cron';
 
 function appendVary(headers: Headers, value: string) {
 	const current = headers.get('vary');
@@ -57,8 +59,11 @@ export const handle: Handle = async (input) => {
 	// The public API is the same for everyone: it neither reads nor refreshes a session. Only
 	// its methods, by name: nothing else under /xrpc/ skips sign-in.
 	const isApi = API_PATHS.has(url.pathname);
-	if (isApi) Object.assign(event.locals, { session: null, client: null, did: null });
-	const response = isApi
+	// Nor does the scheduled run: ingestion must not depend on sign-in being configured, nor on
+	// the session database.
+	const signedOut = isApi || url.pathname === CRON_PATH;
+	if (signedOut) Object.assign(event.locals, { session: null, client: null, did: null });
+	const response = signedOut
 		? await input.resolve(event)
 		: dev && mockEnabled()
 			? await mock(input)
