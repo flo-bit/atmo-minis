@@ -1,5 +1,5 @@
-import { recordsTableName, type Database } from '@atmo-dev/contrail';
-import { TRENDING_TABLE } from '../../contrail.config.js';
+import { recordsTableName, visibleRecordSql, type Database } from '@atmo-dev/contrail';
+import { APP_STATE_TABLE, TRENDING_TABLE } from '../../contrail.config.js';
 import { HIDE_LABELS, LABELS, type Author } from '../../moderation.js';
 
 // Trending: the mini-apps accounts installed lately. Contrail's install counts are all-time, so
@@ -41,13 +41,18 @@ export const TRENDING: TrendingOptions = {
 
 const DAY_US = 86_400_000_000;
 
+const NAME = `json_extract(n.record, '$.tile.name')`;
+const START = `json_extract(n.record, '$.tile.resources."/".src.ref."$link"')`;
+
 /**
  * Each account that first installed a mini-app within the window, once, and when: another
- * device's record of an earlier install does not count again. Not the author's own installs,
- * nor those of an account the index hides (a moderator's takedown; the operator's
- * `EXCLUDED_DIDS` lose their install records to the cap). Reads the window's install records
- * (by Contrail's `idx_install_time`), and for each account and mini-app its earlier installs of that
- * mini-app (by its subject index). Binds: the window's start (twice).
+ * device's record of an earlier install does not count again. Not the author's own installs (by
+ * the address), nor those of an account the index hides (a moderator's takedown; the operator's
+ * `EXCLUDED_DIDS` lose their install records to the cap).
+ *
+ * Reads the window's install records (Contrail's `idx_install_time`, two rows each) and for each
+ * account and mini-app whether it has an earlier install (`idx_install_did_subject`, one row).
+ * Binds: the window's start (twice).
  */
 export function recentInstallsSql(): string {
 	const installs = recordsTableName('install');
@@ -63,10 +68,44 @@ export function recentInstallsSql(): string {
 		SELECT tile AS uri, did, first FROM recent
 		WHERE substr(tile, 1, length(did) + 6) <> 'at://' || did || '/'
 		AND NOT EXISTS (SELECT 1 FROM ${installs} o
-			WHERE ${subject.replace('record', 'o.record')} = recent.tile
-			AND o.time_us < ? AND o.did = recent.did)
+			WHERE o.did = recent.did AND ${subject.replace('record', 'o.record')} = recent.tile
+			AND o.time_us < ?)
 		AND NOT EXISTS (SELECT 1 FROM moderation_hidden mh WHERE mh.subject = recent.did
 			AND mh.cid = '' AND (mh.exp IS NULL OR mh.exp > unixepoch()))`;
+}
+
+/**
+ * Of the mini-apps installed lately (a JSON list of addresses, bound once), those the index has
+ * and shows (an install can name any address of the right shape), each with its newest copy:
+ * the one lists show, which a republished mini-app's installs count for. A few rows each, by
+ * the primary key and `idx_tile_dedupe`.
+ */
+export function copiesSql(): string {
+	const tiles = recordsTableName('tile');
+	return `SELECT t.uri AS uri,
+			(SELECT n.uri FROM ${tiles} n
+				WHERE n.did = t.did AND ${NAME} = json_extract(t.record, '$.tile.name')
+				AND ${START} = json_extract(t.record, '$.tile.resources."/".src.ref."$link"')
+				AND ${visibleRecordSql('n')}
+				ORDER BY n.rkey DESC LIMIT 1) AS copy
+		FROM ${tiles} t
+		WHERE t.uri IN (SELECT value FROM json_each(?)) AND ${visibleRecordSql('t')}`;
+}
+
+/**
+ * The rows under each mini-app's newest copy, one for each account (its first install of any
+ * copy), as `rank` takes them; rows of a mini-app the index does not show are left out.
+ */
+export function byCopy(rows: Row[], copies: Map<string, string>): Row[] {
+	const merged = new Map<string, Row>();
+	for (const row of rows) {
+		const uri = copies.get(row.uri);
+		if (!uri) continue;
+		const key = `${uri} ${row.did}`;
+		const seen = merged.get(key);
+		if (!seen || row.first < seen.first) merged.set(key, { uri, did: row.did, first: row.first });
+	}
+	return [...merged.values()];
 }
 
 type Row = { uri: string; did: string; first: number };
@@ -138,18 +177,27 @@ export function installerWeight(
 
 type Installers = (dids: readonly string[]) => Promise<Map<string, Author>>;
 
-/** Nothing ranked yet (a new table, or nothing installed lately): one row read at most. */
-export async function trendingEmpty(db: Database): Promise<boolean> {
-	return !(await db.prepare(`SELECT 1 AS one FROM ${TRENDING_TABLE} LIMIT 1`).first());
+/** Ranked every ten minutes. */
+export const RANK_EVERY_MS = 10 * 60_000;
+
+/**
+ * Whether a ranking is due off its schedule: never ranked (a new table, right after the deploy
+ * that made it), or not for longer than `RANK_EVERY_MS` (missed runs). One row read.
+ */
+export async function rankingOverdue(db: Database, now = Date.now()): Promise<boolean> {
+	const last = await db
+		.prepare(`SELECT value FROM ${APP_STATE_TABLE} WHERE key = 'trending'`)
+		.first<{ value: number }>();
+	return !last || now - last.value >= RANK_EVERY_MS;
 }
 
 /**
  * Ranks what accounts installed lately into `TRENDING_TABLE`. One query over the window's
- * installs, one read of the table, and only when the order changed, its rows written again.
+ * installs, one over the mini-apps they name, one read of the table, and only when the order changed, its rows written again;
+ * when it ran is kept either way (`rankingOverdue`).
  * `installers` looks the installing accounts up (Bluesky's API, as authors are), so that the
  * installs of accounts labelled spam or gone stop counting.
- * Moderation of the mini-apps themselves (labels, takedowns, the operator's lists, older copies)
- * is left to the lists that read it, as for every other list.
+ * Labels and the operator's lists are left to the lists that read it, as for every other list.
  */
 export async function rankTrending(
 	db: Database,
@@ -162,9 +210,27 @@ export async function rankTrending(
 	const nowUs = now * 1000;
 	const start = nowUs - options.windowDays * DAY_US;
 	const { results } = await db.prepare(recentInstallsSql()).bind(start, start).all<Row>();
-	let rows: (Row & { weight?: number })[] = results ?? [];
+	const installed = [...new Set((results ?? []).map((row) => row.uri))];
+	const shown = installed.length
+		? (
+				await db
+					.prepare(copiesSql())
+					.bind(JSON.stringify(installed))
+					.all<{ uri: string; copy: string | null }>()
+			).results
+		: [];
+	const copies = new Map((shown ?? []).map((row) => [row.uri, row.copy ?? row.uri]));
+	let rows: (Row & { weight?: number })[] = byCopy(results ?? [], copies);
 	if (installers && rows.length) {
-		const known = await installers([...new Set(rows.map((row) => row.did))]);
+		// Those who installed what ranks highest unweighed are looked up first: past the lookups'
+		// budget, an account weighs a quarter.
+		const order = new Map(
+			rank(rows, nowUs, { ...options, minAccounts: 1, size: Infinity }).map((r, i) => [r.uri, i])
+		);
+		const dids = [...rows]
+			.sort((a, b) => order.get(a.uri)! - order.get(b.uri)!)
+			.map((row) => row.did);
+		const known = await installers([...new Set(dids)]);
 		rows = rows
 			.map((row) => ({ ...row, weight: installerWeight(known.get(row.did), row.first, options) }))
 			.filter((row) => row.weight > 0);
@@ -179,8 +245,18 @@ export async function rankTrending(
 			(entry, i) =>
 				before.results[i].uri === entry.uri && before.results[i].accounts === entry.accounts
 		);
-	if (same) return { ranked: ranked.length, changed: false };
+	const ranAt = db
+		.prepare(
+			`INSERT INTO ${APP_STATE_TABLE} (key, value) VALUES ('trending', ?)
+			ON CONFLICT (key) DO UPDATE SET value = excluded.value`
+		)
+		.bind(now);
+	if (same) {
+		await ranAt.run();
+		return { ranked: ranked.length, changed: false };
+	}
 	await db.batch([
+		ranAt,
 		db.prepare(`DELETE FROM ${TRENDING_TABLE}`),
 		...ranked.map((entry, i) =>
 			db

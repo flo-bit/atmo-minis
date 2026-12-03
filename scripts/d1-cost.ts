@@ -7,6 +7,8 @@
 //   --cap            # the cron's cap runs first (`server/contrail/cap.ts`), after any flood
 //   --installs 2000  # 2,000 fresh accounts each install the flood's mini-app (or every mini-app
 //                    # with --distinct) within the last hour, before Trending is ranked
+//   --old-installs 5000  # ... after 5,000 accounts installed Florian's mini-app weeks ago (and
+//                    # 500 of them again this week): what a ranking reads of older installs
 //   pnpm dlx tsx scripts/d1-cost.ts --no-index      # without the app's own indexes
 import { Contrail, createIngestEvent, ingestRecords } from '@atmo-dev/contrail';
 import { cpSync, mkdtempSync, rmSync } from 'node:fs';
@@ -32,6 +34,9 @@ const distinct = args.includes('--distinct');
 const label = args.includes('--label') ? args[args.indexOf('--label') + 1] : undefined;
 const capped = args.includes('--cap');
 const installs = args.includes('--installs') ? Number(args[args.indexOf('--installs') + 1]) : 0;
+const oldInstalls = args.includes('--old-installs')
+	? Number(args[args.indexOf('--old-installs') + 1])
+	: 0;
 
 const copy = mkdtempSync(join(tmpdir(), 'atmo-apps-cost-'));
 cpSync('.wrangler/state/v3', join(copy, 'v3'), { recursive: true });
@@ -149,6 +154,38 @@ if (installs) {
 			timeUs: at - i * 1000
 		});
 	});
+	for (let i = 0; i < events.length; i += 200)
+		await ingestRecords(env.DB, events.slice(i, i + 200), contrail.config);
+}
+
+if (oldInstalls) {
+	const subject = `at://${FLORIAN}/ing.dasl.masl/3n3nbvmmxj22k`;
+	const at = Date.now() * 1000;
+	const make = (i: number, rkey: string, timeUs: number) =>
+		createIngestEvent({
+			did: `did:plc:old${String(i).padStart(21, '0')}`,
+			collection: 'ing.dasl.install',
+			rkey,
+			operation: 'create',
+			cid: `bafyreiold${String(i).padStart(10, '0')}${rkey.slice(-1)}${'a'.repeat(38)}`,
+			value: {
+				$type: 'ing.dasl.install',
+				subject: {
+					uri: subject,
+					cid: 'bafyreifhvvk4nma7f26h5dg4usmqwnprddehmbnwlvtkqmrnwomhljny2u'
+				},
+				createdAt: new Date(timeUs / 1000).toISOString()
+			},
+			timeUs
+		});
+	const events = [
+		...Array.from({ length: oldInstalls }, (_, i) =>
+			make(i, '3zzzzzzzzzz2a', at - 30 * 86_400_000_000 - i * 1000)
+		),
+		...Array.from({ length: Math.min(500, oldInstalls) }, (_, i) =>
+			make(i, '3zzzzzzzzzz2b', at - i * 1000)
+		)
+	];
 	for (let i = 0; i < events.length; i += 200)
 		await ingestRecords(env.DB, events.slice(i, i + 200), contrail.config);
 }

@@ -13,7 +13,14 @@ import {
 } from '../../../test/index.js';
 import { TRENDING_TABLE } from '../../contrail.config.js';
 import { listTiles } from '../tiles.js';
-import { installerWeight, rank, rankTrending, trendingEmpty, TRENDING } from './trending.js';
+import {
+	installerWeight,
+	rank,
+	rankingOverdue,
+	rankTrending,
+	recentInstallsSql,
+	TRENDING
+} from './trending.js';
 
 const authors = authorsOf();
 /** A time `hours` before the index's clock (3 December 2026, 00:00 UTC). */
@@ -87,15 +94,21 @@ describe('ranking Trending', () => {
 			install('bob', '3b01', FRESH, ago(1)),
 			install('carol', '3c01', FRESH, ago(1))
 		]);
-		expect(await trendingEmpty(index.db)).toBe(true);
+		expect(await rankingOverdue(index.db, NOW)).toBe(true);
 		await rankTrending(index.db, { now: NOW });
-		expect(await trendingEmpty(index.db)).toBe(false);
+		expect(await rankingOverdue(index.db, NOW + 9 * 60_000)).toBe(false);
+		expect(await rankingOverdue(index.db, NOW + 10 * 60_000)).toBe(true);
 		expect(await ranked(index)).toEqual([[FRESH, 2]]);
 		await index.add([uninstall('carol', '3c01')]);
 		expect(await rankTrending(index.db, { now: NOW })).toEqual({ ranked: 0, changed: true });
 		expect(await ranked(index)).toEqual([]);
-		// Nothing changed: nothing is written.
-		expect(await rankTrending(index.db, { now: NOW })).toEqual({ ranked: 0, changed: false });
+		// Nothing changed: nothing is written but when it ran. An empty ranking is not redone
+		// until it is due.
+		expect(await rankTrending(index.db, { now: NOW + 60_000 })).toEqual({
+			ranked: 0,
+			changed: false
+		});
+		expect(await rankingOverdue(index.db, NOW + 5 * 60_000)).toBe(false);
 	});
 
 	it('weighs recent installs more, and an account that installs everything less', () => {
@@ -171,6 +184,56 @@ describe('ranking Trending', () => {
 	});
 });
 
+describe('what the ranking reads', () => {
+	it('ranks only mini-apps the index has, and a republished one under its newest copy', async () => {
+		const nobody = 'at://did:plc:nobodyaaaaaaaaaaaaaaaaaa/ing.dasl.masl/3zzz';
+		const index = await setup([
+			tile('alice', '3a01', 'Game', { day: 1 }),
+			tile('alice', '3a02', 'Game', { day: 2 }),
+			install('bob', '3b01', tileAt('alice', '3a01'), ago(2)),
+			install('carol', '3c01', tileAt('alice', '3a01'), ago(3)),
+			install('carol', '3c02', tileAt('alice', '3a02'), ago(1)),
+			install('dan', '3d01', tileAt('alice', '3a02'), ago(1)),
+			install('erin', '3e01', nobody, ago(1)),
+			install('fred', '3f01', nobody, ago(1))
+		]);
+		await rankTrending(index.db, { now: NOW });
+		// Three accounts, Carol once though she installed both copies; no row for the address
+		// nobody published.
+		expect(await ranked(index)).toEqual([[tileAt('alice', '3a02'), 3]]);
+	});
+
+	it('finds an account’s earlier install by its own index, not by reading the mini-app’s installs', async () => {
+		const index = await setup();
+		const plan = await index.db
+			.prepare(`EXPLAIN QUERY PLAN ${recentInstallsSql()}`)
+			.bind(0, 0)
+			.all<{ detail: string }>();
+		const details = plan.results.map((row) => row.detail).join('\n');
+		expect(details).toContain('SEARCH records_install USING INDEX idx_install_time');
+		expect(details).toMatch(/SEARCH o USING (COVERING )?INDEX idx_install_did_subject/);
+		expect(details).not.toMatch(/SCAN (records_install|o)\b/);
+	});
+
+	it('looks up first those who installed what ranks highest', async () => {
+		const index = await setup([
+			...apps,
+			...['p', 'q', 'r'].map((n) => install(`${n}user`, '3x01', FRESH, ago(1))),
+			install('slow', '3x02', OLD, ago(100)),
+			install('slower', '3x02', OLD, ago(100))
+		]);
+		const asked: string[][] = [];
+		await rankTrending(index.db, {
+			now: NOW,
+			installers: async (dids) => {
+				asked.push([...dids]);
+				return authors(dids);
+			}
+		});
+		expect(asked[0].slice(0, 3).sort()).toEqual(['p', 'q', 'r'].map((n) => did(`${n}user`)).sort());
+	});
+});
+
 describe('the Trending list', () => {
 	const events = [
 		tile('alice', '3aaa', 'Clean'),
@@ -207,8 +270,16 @@ describe('the Trending list', () => {
 			takedown(tileAt('alice', '3aad'), '3m02')
 		]);
 		await rankTrending(index.db, { now: NOW });
-		// The ranking holds the installs; the list leaves out what it may not show.
-		expect((await ranked(index)).length).toBe(7);
+		// The ranking leaves out what the index hides (the taken-down account, the hidden record),
+		// and counts the older copy's installs for the newest copy, the one lists show. Labels
+		// are the list's to apply.
+		expect((await ranked(index)).map(([uri]) => uri)).toEqual([
+			tileAt('alice', '3aaa'),
+			tileAt('alice', '3aac'),
+			tileAt('labelled', '3baa'),
+			tileAt('spammer', '3caa'),
+			tileAt('gone', '3daa')
+		]);
 		const { tiles } = await listTiles(
 			index,
 			{ sort: 'trending', limit: 20 },
@@ -216,6 +287,7 @@ describe('the Trending list', () => {
 		);
 		expect(tiles.map((t) => ('covered' in t ? '(covered)' : t.name))).toEqual([
 			'Clean',
+			'Older copy',
 			'(covered)'
 		]);
 		const api = await listTiles(
@@ -223,7 +295,7 @@ describe('the Trending list', () => {
 			{ sort: 'trending', limit: 20, context: 'api' },
 			{ authors: moderated }
 		);
-		expect(api.tiles).toHaveLength(2);
+		expect(api.tiles).toHaveLength(3);
 	});
 
 	it('pages through with its cursor, takes a category, and is empty before the first ranking', async () => {

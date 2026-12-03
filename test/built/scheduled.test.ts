@@ -60,7 +60,7 @@ async function indexSchema(): Promise<string[]> {
 					.prepare("SELECT name FROM sqlite_master WHERE type IN ('table', 'index')")
 					.all()
 					.map((row) => String(row.name));
-				if (names.includes('app_trending')) return names;
+				if (names.includes('app_state')) return names;
 			} finally {
 				db.close();
 			}
@@ -81,5 +81,6 @@ describe('the built Worker', () => {
 		expect(schema).toContain('records_tile');
 		expect(schema).toContain('idx_tile_dedupe');
 		expect(schema).toContain('app_trending');
+		expect(schema).toContain('idx_install_did_subject');
 	});
 });

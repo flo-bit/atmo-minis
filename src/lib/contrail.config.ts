@@ -53,6 +53,8 @@ export function pointsAtTile(record: Json): boolean {
 
 /** The app's own table of the Trending list, made with its indexes. */
 export const TRENDING_TABLE = 'app_trending';
+/** The app's own small state: when Trending was last ranked. */
+export const APP_STATE_TABLE = 'app_state';
 
 const NAME = `'$.tile.name'`;
 const START = `'$.tile.resources."/".src.ref."$link"'`;
@@ -68,12 +70,25 @@ const marks = (count: number) => Array.from({ length: count }, () => '?').join('
 export const APP_INDEXES = [
 	`CREATE INDEX IF NOT EXISTS idx_tile_dedupe ON ${recordsTableName('tile')}
 		(did, json_extract(record, ${NAME}), json_extract(record, ${START}), rkey)`,
+	// Trending's check for an account's earlier install of the same mini-app: without it, each
+	// recent install reads every older install of its mini-app (millions of rows a run for a
+	// popular one, and an account can backdate install records to cause it). The expression must
+	// stay exactly the one `recentInstallsSql` compares.
+	`CREATE INDEX IF NOT EXISTS idx_install_did_subject ON ${recordsTableName('install')}
+		(did, json_extract(record, '$.subject.uri'), time_us)`,
 	// Trending, as the cron last ranked it (`server/contrail/trending.ts`): the mini-apps that
-	// accounts installed lately, in order. A few hundred rows at most; rebuilt, never migrated.
+	// accounts installed lately, in order. A few hundred rows at most, all rewritten by each
+	// ranking. Made if missing and never altered: a change of columns needs a DROP first.
 	`CREATE TABLE IF NOT EXISTS ${TRENDING_TABLE} (
 		rank INTEGER PRIMARY KEY,
 		uri TEXT NOT NULL,
 		accounts INTEGER NOT NULL
+	)`,
+	// When Trending was last ranked (`key` 'trending', `value` ms), so that an empty ranking is
+	// not redone every minute.
+	`CREATE TABLE IF NOT EXISTS ${APP_STATE_TABLE} (
+		key TEXT PRIMARY KEY,
+		value INTEGER NOT NULL
 	)`
 ];
 

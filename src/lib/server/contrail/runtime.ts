@@ -4,7 +4,7 @@ import { env } from 'cloudflare:workers';
 import config, { createAppIndexes, moderatorDids } from '../../contrail.config.js';
 import { loadAuthors } from '../authors.js';
 import { capIndex } from './cap.js';
-import { rankTrending, trendingEmpty } from './trending.js';
+import { rankingOverdue, rankTrending } from './trending.js';
 
 let contrail: Contrail | undefined;
 const initialized = new WeakMap<D1Database, Promise<void>>();
@@ -75,14 +75,17 @@ export async function capIndexNow(db: D1Database) {
 }
 
 /**
- * Trending (`trending.ts`), ranked from the last week's installs: when `due`, or while nothing
- * is ranked (right after a deploy, or a dev server's first cron call).
+ * Trending (`trending.ts`), ranked from the last week's installs: when `due`, or when it is
+ * overdue (never ranked, right after the deploy that made its table; or runs were missed). One
+ * row read otherwise.
  */
 export async function rankTrendingNow(db: D1Database, due = true) {
 	await initIndex(db);
-	if (!due && !(await trendingEmpty(db))) return { ranked: 0, changed: false };
+	if (!due && !(await rankingOverdue(db))) return { ranked: 0, changed: false };
 	return rankTrending(db, {
-		// Up to 200 installing accounts a run (8 requests); any beyond weigh as new accounts do.
-		installers: (dids) => loadAuthors(dids, { maxRequests: 8 })
+		// Up to 1,000 installing accounts a run: 40 requests of 25, six at a time, out of the
+		// 10,000 subrequests a paid Worker may make; not through the Cache API, which allows 1,000
+		// calls a request. Any beyond weigh as new accounts do.
+		installers: (dids) => loadAuthors(dids, { maxRequests: 40, edge: false })
 	});
 }

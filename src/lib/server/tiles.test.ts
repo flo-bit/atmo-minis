@@ -68,7 +68,7 @@ describe('install counts', () => {
 		expect(page?.tile.installs).toBe(2);
 	});
 
-	it('orders Popular by installs, then newest, and pages through it without gaps', async () => {
+	it('orders Top by installs, then newest, and pages through it without gaps', async () => {
 		const index = await setup([
 			tile('alice', '3aaa', 'A', { start: 'bafkreia', day: 1 }),
 			tile('alice', '3aab', 'B', { start: 'bafkreib', day: 2 }),

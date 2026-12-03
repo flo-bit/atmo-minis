@@ -98,7 +98,7 @@ describe('the scheduled run', () => {
 			await cron();
 		}
 		expect(state.ranked).toBe(2);
-		// Every run asks, so that an empty ranking is filled at once.
+		// Every run asks, so that an overdue ranking is done at once.
 		expect(state.asked).toBe(4);
 		state.rankFails = true;
 		vi.setSystemTime(new Date('2026-12-04T10:25:00Z'));

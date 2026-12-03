@@ -49,7 +49,7 @@ export const POST: RequestHandler = async ({ request }) => {
 		}
 	}
 	// The last week's installs, ranked into a small table that Trending reads (`trending.ts`):
-	// after the cap, and on any run while nothing is ranked yet (one row read).
+	// after the cap, and on any run when it is overdue (one row read to know).
 	try {
 		await rankTrendingNow(env.DB, capDue(started));
 	} catch (cause) {
