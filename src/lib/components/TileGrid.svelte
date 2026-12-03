@@ -27,25 +27,34 @@
 	let more = $derived(added?.of === list ? added : undefined);
 	let tiles = $derived([...list.tiles, ...(more?.tiles ?? [])]);
 	let cursor = $derived(more ? more.cursor : list.cursor);
-	let busy = $state(false);
-	let problem = $state('');
+	// Both belong to the list they were for: another list (a new search, another category or
+	// author) starts without them.
+	let pending = $state.raw<Page>();
+	let busy = $derived(pending === list);
+	let failed = $state.raw<Page>();
+	let problem = $derived(failed === list ? 'Could not load more.' : '');
 
 	async function load() {
 		if (busy || !cursor) return;
-		busy = true;
-		problem = '';
+		const target = list;
+		const before = more;
+		const shown = tiles;
+		pending = target;
+		failed = undefined;
 		try {
 			const next = await moreTiles({ sort, cursor, did, search, category });
-			const seen = new Set(tiles.map((tile) => tile.uri));
+			// The list changed while this was on its way: the answer was for the old one.
+			if (list !== target) return;
+			const seen = new Set(shown.map((tile) => tile.uri));
 			added = {
-				of: list,
-				tiles: [...(more?.tiles ?? []), ...next.tiles.filter((tile) => !seen.has(tile.uri))],
+				of: target,
+				tiles: [...(before?.tiles ?? []), ...next.tiles.filter((tile) => !seen.has(tile.uri))],
 				cursor: next.cursor
 			};
 		} catch {
-			problem = 'Could not load more.';
+			failed = target;
 		} finally {
-			busy = false;
+			if (pending === target) pending = undefined;
 		}
 	}
 </script>

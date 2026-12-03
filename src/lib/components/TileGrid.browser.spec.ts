@@ -39,3 +39,24 @@ describe('Show more', () => {
 		await expect.element(page.getByRole('button', { name: 'Show more' })).not.toBeInTheDocument();
 	});
 });
+
+describe('another list while Show more is on its way', () => {
+	it('drops the late answer instead of adding it to the new list', async () => {
+		let answer: (value: unknown) => void = () => {};
+		more.mockReset().mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+		const grid = await render(TileGrid, {
+			list: { tiles: [card(1)], cursor: 'c1' },
+			sort: 'new',
+			category: 'games'
+		});
+		await page.getByRole('button', { name: 'Show more' }).click();
+		await grid.rerender({ list: { tiles: [card(7)], cursor: 't1' }, category: 'tools' });
+		await expect.element(page.getByText('App 7')).toBeVisible();
+		answer({ tiles: [card(2)], cursor: 'c2' });
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		await expect.element(page.getByText('App 2')).not.toBeInTheDocument();
+		expect(page.getByRole('listitem').all()).toHaveLength(1);
+		// The new list's own "Show more" is ready.
+		await expect.element(page.getByRole('button', { name: 'Show more' })).toBeEnabled();
+	});
+});
