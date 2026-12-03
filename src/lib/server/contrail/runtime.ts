@@ -2,6 +2,7 @@ import { Contrail, getServingSourcePosition, MAX_NOTIFY_URIS } from '@atmo-dev/c
 import { error } from '@sveltejs/kit';
 import { env } from 'cloudflare:workers';
 import config, { createAppIndexes, moderatorDids } from '../../contrail.config.js';
+import { capIndex } from './cap.js';
 
 let contrail: Contrail | undefined;
 const initialized = new WeakMap<D1Database, Promise<void>>();
@@ -63,4 +64,10 @@ export async function ingest(db: D1Database) {
 	// the live head silently skips every record published before.
 	if (!(await getServingSourcePosition(db))) throw new Error('Backfill the index first');
 	await index.ingest(INGEST_BUDGET, db);
+}
+
+/** What one account can add to the index (`cap.ts`), and the operator's own lists. */
+export async function capIndexNow(db: D1Database) {
+	const index = await initIndex(db);
+	return capIndex(db, index.config);
 }

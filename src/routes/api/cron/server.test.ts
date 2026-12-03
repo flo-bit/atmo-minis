@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const state = vi.hoisted(() => ({
 	ingested: 0,
+	capped: 0,
 	pruned: 0,
 	ingestFails: false,
 	pruneFails: false
@@ -10,6 +11,10 @@ vi.mock('#lib/server/contrail/runtime.js', () => ({
 	ingest: async () => {
 		state.ingested++;
 		if (state.ingestFails) throw new Error('Backfill the index first');
+	},
+	capIndexNow: async () => {
+		state.capped++;
+		return { removed: [] };
 	}
 }));
 vi.mock('@svelte-atproto/oauth/server/stores/cloudflare', () => ({
@@ -33,7 +38,13 @@ const cron = (secret = 'cron-secret') =>
 	} as never) as Promise<Response>;
 
 beforeEach(() => {
-	Object.assign(state, { ingested: 0, pruned: 0, ingestFails: false, pruneFails: false });
+	Object.assign(state, {
+		ingested: 0,
+		capped: 0,
+		pruned: 0,
+		ingestFails: false,
+		pruneFails: false
+	});
 	Object.assign(bindings, { CRON_SECRET: 'cron-secret', DB: {}, OAUTH_DB: {} });
 	vi.spyOn(console, 'error').mockImplementation(() => {});
 	vi.spyOn(console, 'info').mockImplementation(() => {});
@@ -58,6 +69,14 @@ describe('the scheduled run', () => {
 		vi.setSystemTime(new Date('2026-12-04T03:01:00Z'));
 		expect((await cron()).status).toBe(200);
 		expect(state).toMatchObject({ ingested: 3, pruned: 1 });
+	});
+
+	it('caps what one account adds every ten minutes', async () => {
+		for (const minute of ['00', '05', '07', '15']) {
+			vi.setSystemTime(new Date(`2026-12-04T10:${minute}:00Z`));
+			await cron();
+		}
+		expect(state).toMatchObject({ ingested: 4, capped: 2 });
 	});
 
 	it('prunes even when ingestion failed, and a failed pruning fails nothing', async () => {

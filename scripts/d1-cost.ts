@@ -1,14 +1,18 @@
 // What a page costs in D1 rows, against a copy of the local database (run `pnpm backfill`
 // first; the copy is thrown away after):
 //   pnpm dlx tsx scripts/d1-cost.ts                 # as the app runs it
-//   pnpm dlx tsx scripts/d1-cost.ts --inflate 1624  # one account with that many records more
+//   pnpm dlx tsx scripts/d1-cost.ts --inflate 1624  # one new account publishes one mini-app 1,624 times
+//     --distinct     # ... 1,624 different mini-apps instead
+//     --label spam   # ... and its account carries this label
+//     --cap          # ... then the cron's cap runs (`server/contrail/cap.ts`)
 //   pnpm dlx tsx scripts/d1-cost.ts --no-index      # without the app's own indexes
-import { Contrail } from '@atmo-dev/contrail';
+import { Contrail, createIngestEvent, ingestRecords } from '@atmo-dev/contrail';
 import { cpSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { getPlatformProxy } from 'wrangler';
 import config, { createAppIndexes } from '../src/lib/contrail.config.js';
+import { capIndex } from '../src/lib/server/contrail/cap.js';
 import type { Author } from '../src/lib/moderation.js';
 import {
 	getTile,
@@ -21,6 +25,9 @@ import {
 const args = process.argv.slice(2);
 const inflate = args.includes('--inflate') ? Number(args[args.indexOf('--inflate') + 1]) : 0;
 const withIndex = !args.includes('--no-index');
+const distinct = args.includes('--distinct');
+const label = args.includes('--label') ? args[args.indexOf('--label') + 1] : undefined;
+const capped = args.includes('--cap');
 
 const copy = mkdtempSync(join(tmpdir(), 'atmo-apps-cost-'));
 cpSync('.wrangler/state/v3', join(copy, 'v3'), { recursive: true });
@@ -68,28 +75,54 @@ if (withIndex) await createAppIndexes(env.DB);
 else await env.DB.prepare('DROP INDEX IF EXISTS idx_tile_dedupe').run();
 
 const FLORIAN = 'did:plc:257wekqxg4hyapkq6k47igmp';
+/** The account that floods the index. */
+const SPAMMER = 'did:plc:spamspamspamspamspamspam';
 if (inflate) {
-	// One account republishes the same mini-app over and over: an `ing.dasl.masl` record needs
-	// only a name and a start page, so this costs a spammer nothing.
-	const row = await env.DB.prepare('SELECT * FROM records_tile WHERE did = ? ORDER BY rkey LIMIT 1')
+	// New records, through Contrail, as they would arrive from the stream: an `ing.dasl.masl`
+	// record needs only a name and a start page, so this costs a spammer nothing.
+	const row = await env.DB.prepare(
+		'SELECT record FROM records_tile WHERE did = ? ORDER BY rkey LIMIT 1'
+	)
 		.bind(FLORIAN)
-		.first<Record<string, unknown>>();
-	const statements = Array.from({ length: inflate }, (_, i) => {
-		const rkey = `3zzz${String(i).padStart(9, '0')}`;
-		return env.DB.prepare(
-			`INSERT INTO records_tile (uri, did, rkey, cid, record, time_us, indexed_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?)`
-		).bind(
-			`at://${FLORIAN}/ing.dasl.masl/${rkey}`,
-			FLORIAN,
-			rkey,
-			row!.cid,
-			row!.record,
-			Number(row!.time_us) - i,
-			row!.indexed_at
+		.first<{ record: string }>();
+	const base = JSON.parse(row!.record) as {
+		tile: Record<string, unknown> & {
+			resources: Record<string, { src: { ref: { $link: string } } }>;
+		};
+	};
+	const B32 = 'abcdefghijklmnopqrstuvwxyz234567';
+	const b32 = (n: number, width: number) =>
+		Array.from({ length: width }, (_, i) => B32[Math.floor(n / 32 ** (width - 1 - i)) % 32]).join(
+			''
 		);
+	const start = Date.now() * 1000;
+	const events = Array.from({ length: inflate }, (_, i) => {
+		const value = structuredClone(base);
+		if (distinct) {
+			value.tile.name = `Junk ${i}`;
+			value.tile.resources['/'].src.ref.$link = `bafkreijunk${b32(i, 6)}${'a'.repeat(42)}`;
+		}
+		return createIngestEvent({
+			did: SPAMMER,
+			collection: 'ing.dasl.masl',
+			rkey: `3zz${b32(i, 10)}`,
+			operation: 'create',
+			cid: `bafyreijunk${b32(i, 6)}${'a'.repeat(42)}`,
+			value: { ...value, createdAt: new Date(start / 1000 + i).toISOString() },
+			timeUs: start + i
+		});
 	});
-	for (let i = 0; i < statements.length; i += 100) await env.DB.batch(statements.slice(i, i + 100));
+	for (let i = 0; i < events.length; i += 200)
+		await ingestRecords(env.DB, events.slice(i, i + 200), contrail.config);
+	if (capped) {
+		let removed = 0;
+		for (;;) {
+			const run = await capIndex(env.DB, contrail.config, { log: { warn: () => {} } });
+			if (!run.removed.length) break;
+			removed += run.removed.length;
+		}
+		console.log(`The cap removed ${removed} records.`);
+	}
 }
 
 const index = {
@@ -101,7 +134,7 @@ const known = async (dids: readonly string[]) =>
 	new Map(
 		dids.map((did): [string, Author] => [
 			did,
-			{ did, state: 'known', handle: 'x.test', labels: [] }
+			{ did, state: 'known', handle: 'x.test', labels: did === SPAMMER && label ? [label] : [] }
 		])
 	);
 // Bluesky's API is down: nobody can be checked.
@@ -121,7 +154,7 @@ async function measure(name: string, run: () => Promise<unknown>) {
 
 console.log(
 	`${(await env.DB.prepare('SELECT COUNT(*) AS n FROM records_tile').first<{ n: number }>())!.n} mini-app records` +
-		`${inflate ? `, ${inflate} of them added to one account` : ''}; dedupe index ${withIndex ? 'on' : 'off'}\n`
+		`${inflate ? `; one account added ${inflate} ${distinct ? 'different mini-apps' : 'copies of one mini-app'}${label ? `, labelled ${label}` : ''}${capped ? ', then the cap ran' : ''}` : ''}; dedupe index ${withIndex ? 'on' : 'off'}\n`
 );
 const used = await listCategories(index, 100);
 const rarest = used.at(-1)?.name ?? 'games';
@@ -163,6 +196,10 @@ await measure('An author: Florian (50)', () =>
 	listTiles(index, { sort: 'new', limit: 50, did: FLORIAN }, { authors })
 );
 await measure('One mini-app', () => getTile(index, FLORIAN, '3n3nbvmmxj22k', { authors }));
+if (inflate)
+	await measure('That account (24)', () =>
+		listTiles(index, { sort: 'new', limit: 24, did: SPAMMER }, { authors })
+	);
 await measure('Library (the account with most installs)', async () => {
 	const top = await env.DB.prepare(
 		'SELECT did FROM records_install GROUP BY did ORDER BY COUNT(*) DESC LIMIT 1'
