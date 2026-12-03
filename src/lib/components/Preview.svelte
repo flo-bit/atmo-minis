@@ -12,6 +12,7 @@
 	import { tileProblem, tileSupport } from '@atmo-dev/kit/tiles-data';
 	import { Play, Square } from '@sketchyicons/svelte';
 	import type { TileMothership } from '@dasl/tile-loader';
+	import { guardPreview } from '../publish/guards.js';
 	import { LOAD_DOMAIN } from '../site.js';
 	import type { Sizing } from '../tile.js';
 
@@ -52,11 +53,12 @@
 		phase = 'loading';
 		if (!tileSupport().supported) return stop(tileProblem('unsupported'));
 		try {
-			const [core, memory, size, link] = await Promise.all([
+			const [core, memory, size, link, guard] = await Promise.all([
 				import('@dasl/tile-loader'),
 				import('@dasl/tile-loader/memory'),
 				import('@dasl/tile-loader/size'),
-				import('@dasl/tile-loader/link')
+				import('@dasl/tile-loader/link'),
+				import('@dasl/tile-loader/guard')
 			]);
 			const resources: Record<string, { src: Uint8Array; 'content-type': string }> = {};
 			for (const file of files)
@@ -88,6 +90,11 @@
 				frame,
 				open: link.linkPrompt(prompts!, { label: 'This mini-app wants to open', dismiss: 'Cancel' })
 			});
+			// Kit's guards, as on a published mini-app: a folder from anywhere is a stranger's code.
+			const unguard = guardPreview(guard, tile, frame, {
+				name,
+				onHidden: () => mine === attempt && stop()
+			});
 			const events = new AbortController();
 			tile.addEventListener('load', () => mine === attempt && (phase = 'running'), events);
 			tile.addEventListener(
@@ -112,6 +119,7 @@
 			);
 			end = () => {
 				events.abort();
+				unguard();
 				sizer.stop();
 				links.stop();
 				void tile.close();
@@ -198,8 +206,7 @@
 			class="px-3 py-3 text-sm text-base-600 dark:text-base-400"
 			role={problem ? 'alert' : undefined}
 		>
-			{problem ??
-				'Runs your folder as it will run once published: isolated, and without network access.'}
+			{problem ?? 'Runs your folder as it will run once published.'}
 		</p>
 	{/if}
 	<div bind:this={prompts}></div>
