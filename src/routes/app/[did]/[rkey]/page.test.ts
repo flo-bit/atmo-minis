@@ -15,6 +15,7 @@ vi.mock('#lib/server/authors.js', () => ({
 		(await (state.authors as (d: string[]) => Promise<Map<string, unknown>>)([d])).get(d)
 }));
 
+import { env } from 'cloudflare:workers';
 import { load as loadApp } from './+page.server.js';
 import { load as loadProfile } from '../../../profile/[actor]/+page.server.js';
 
@@ -25,7 +26,11 @@ const app = (name: string, rkey = '3aaa') =>
 		url: new URL(`https://apps.atmo.tools/app/${did(name)}/${rkey}`)
 	} as never) as Promise<Record<string, unknown>>;
 const profile = (name: string) =>
-	loadProfile({ params: { actor: did(name) }, fetch } as never) as Promise<Record<string, unknown>>;
+	loadProfile({
+		params: { actor: did(name) },
+		fetch,
+		getClientAddress: () => '203.0.113.7'
+	} as never) as Promise<Record<string, unknown>>;
 const status = async (run: Promise<unknown>) =>
 	run.then(
 		() => 200,
@@ -103,6 +108,21 @@ describe('a mini-app’s page', () => {
 });
 
 describe('an author’s page', () => {
+	it('is limited for each client address', async () => {
+		const keys: string[] = [];
+		const bindings = env as unknown as { API_LIMIT?: unknown };
+		bindings.API_LIMIT = {
+			limit: async ({ key }: { key: string }) => (keys.push(key), { success: keys.length < 2 })
+		};
+		try {
+			expect(await status(profile('clean'))).toBe(200);
+			expect(await status(profile('clean'))).toBe(429);
+			expect(keys).toEqual(['page:203.0.113.7', 'page:203.0.113.7']);
+		} finally {
+			delete bindings.API_LIMIT;
+		}
+	});
+
 	it('lists a clean author’s mini-apps, without the ones that label themselves', async () => {
 		const data = await profile('clean');
 		const { tiles } = data.list as { tiles: { name: string }[] };
