@@ -30,6 +30,7 @@ const CORS = {
  * labelled account is gone from every answer within ten.
  */
 const TTL: Record<ApiMethod, number> = {
+	'tools.atmo.apps.listTrending': 300,
 	'tools.atmo.apps.listPopular': 300,
 	'tools.atmo.apps.listNew': 60,
 	'tools.atmo.apps.listByAuthor': 60,

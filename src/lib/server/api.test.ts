@@ -20,7 +20,9 @@ import {
 	run,
 	type ApiMethod
 } from './api.js';
+import { rankTrending } from './contrail/trending.js';
 
+const TRENDING = 'tools.atmo.apps.listTrending';
 const POPULAR = 'tools.atmo.apps.listPopular';
 const NEW = 'tools.atmo.apps.listNew';
 const BY_AUTHOR = 'tools.atmo.apps.listByAuthor';
@@ -49,6 +51,9 @@ describe('parameters', () => {
 		[POPULAR, 'cursor='],
 		[POPULAR, 'cursor=!!!'],
 		[POPULAR, `cursor=${'a'.repeat(513)}`],
+		[TRENDING, 'limit=51'],
+		[TRENDING, 'actor=did:plc:aaaaaaaaaaaaaaaaaaaaaaaa'],
+		[TRENDING, 'q=game'],
 		[BY_AUTHOR, ''],
 		[BY_AUTHOR, 'actor=alice.test'],
 		[BY_AUTHOR, 'actor=did:plc:short'],
@@ -74,6 +79,14 @@ describe('parameters', () => {
 		expect(parse(POPULAR, `cursor=${count}`).cursor).toBe(count);
 		expect(() => parse(POPULAR, `cursor=${time}`)).toThrow(InvalidRequest);
 		expect(() => parse(NEW, `cursor=${count}`)).toThrow(InvalidRequest);
+		const ranked = cursor({ t, u, v: 3, k: 'trending' });
+		expect(parse(TRENDING, `cursor=${ranked}`).cursor).toBe(ranked);
+		expect(() => parse(TRENDING, `cursor=${count}`)).toThrow(InvalidRequest);
+		expect(() => parse(POPULAR, `cursor=${ranked}`)).toThrow(InvalidRequest);
+		for (const v of [0, -1, 1.5])
+			expect(() => parse(TRENDING, `cursor=${cursor({ t, u, v, k: 'trending' })}`)).toThrow(
+				InvalidRequest
+			);
 		for (const bad of [
 			{ t: 'x', u, k: 'time' },
 			{ t: -1, u, k: 'time' },
@@ -100,8 +113,8 @@ describe('parameters', () => {
 		);
 	});
 
-	it('has five methods', () => {
-		expect(API_METHODS).toEqual([POPULAR, NEW, BY_AUTHOR, GET, SEARCH]);
+	it('has six methods', () => {
+		expect(API_METHODS).toEqual([TRENDING, POPULAR, NEW, BY_AUTHOR, GET, SEARCH]);
 	});
 });
 
@@ -199,6 +212,36 @@ describe('answers', () => {
 		).body as { apps: { name: string }[] };
 		expect(next.apps).toHaveLength(1);
 		expect(next.apps[0].name).not.toBe(first.apps[0].name);
+	});
+
+	it('trending: what accounts installed lately, as the cron ranked it, with the same items', async () => {
+		const recent = [
+			install('dan', '3daa', tileAt('bob', '3baa'), '2026-12-02T12:00:00.000Z'),
+			install('erin', '3eaa', tileAt('bob', '3baa'), '2026-12-02T18:00:00.000Z'),
+			install('dan', '3dab', tileAt('alice', '3aaa'), '2026-12-02T12:00:00.000Z'),
+			install('erin', '3eab', tileAt('alice', '3aaa'), '2026-12-01T12:00:00.000Z')
+		];
+		const index = await setup([...events, ...recent]);
+		const ask = async (query = '') =>
+			(await run(TRENDING, parse(TRENDING, query), index, { authors })).body as {
+				apps: { name: string; installs: number }[];
+				cursor?: string;
+			};
+		expect((await ask()).apps).toEqual([]);
+		await rankTrending(index.db, { now: Date.parse('2026-12-03T00:00:00Z') });
+		const all = await ask();
+		expect(all.apps.map((a) => [a.name, a.installs])).toEqual([
+			['Tool', 2],
+			['Paper Aces', 3]
+		]);
+		// The same item shape as Top's.
+		const top = (await list(POPULAR)).apps.find((a) => a.name === 'Paper Aces');
+		expect(Object.keys(all.apps[1]).sort()).toEqual(Object.keys(top!).sort());
+		const first = await ask('limit=1');
+		expect(first.apps.map((a) => a.name)).toEqual(['Tool']);
+		const next = await ask(`limit=1&cursor=${first.cursor}`);
+		expect(next.apps.map((a) => a.name)).toEqual(['Paper Aces']);
+		expect((await ask('category=utilities')).apps.map((a) => a.name)).toEqual(['Tool']);
 	});
 
 	it('pages with cursors that the next request accepts', async () => {

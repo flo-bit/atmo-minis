@@ -12,7 +12,8 @@ import {
 	type Deps,
 	type Index,
 	type Listed,
-	type Shown
+	type Shown,
+	type Sort
 } from './tiles.js';
 
 // The public read API, for apps that want to show mini-apps without an index of their own
@@ -44,6 +45,7 @@ export type Params = {
 };
 
 const ALLOWED: Record<ApiMethod, readonly (keyof Params)[]> = {
+	'tools.atmo.apps.listTrending': ['limit', 'cursor', 'category'],
 	'tools.atmo.apps.listPopular': ['limit', 'cursor', 'category'],
 	'tools.atmo.apps.listNew': ['limit', 'cursor', 'category'],
 	'tools.atmo.apps.listByAuthor': ['actor', 'limit', 'cursor'],
@@ -57,13 +59,17 @@ const REQUIRED: Partial<Record<ApiMethod, keyof Params>> = {
 };
 /** The order a method's cursors are for. */
 const CURSOR_KIND: Partial<Record<ApiMethod, string>> = {
+	'tools.atmo.apps.listTrending': 'trending',
 	'tools.atmo.apps.listPopular': 'count:install',
 	'tools.atmo.apps.listNew': 'time',
 	'tools.atmo.apps.listByAuthor': 'time',
 	'tools.atmo.apps.search': 'search'
 };
 
-/** Contrail's keyset cursor: base64url JSON `{ t, u, k, v? }`, for this method's order. */
+/**
+ * Contrail's keyset cursor: base64url JSON `{ t, u, k, v? }`, for this method's order. Trending's
+ * is the app's own in the same form, `v` the rank its page ended at.
+ */
 function checkCursor(cursor: string, kind: string, nowMs = Date.now()) {
 	const bad = () => new InvalidRequest('Invalid cursor');
 	if (!cursor || cursor.length > MAX_CURSOR_LENGTH || !/^[A-Za-z0-9_-]+$/.test(cursor)) throw bad();
@@ -83,7 +89,8 @@ function checkCursor(cursor: string, kind: string, nowMs = Date.now()) {
 		(payload.t as number) > (nowMs + 300_000) * 1000 ||
 		typeof payload.u !== 'string' ||
 		!parseTilePointer(payload.u) ||
-		(kind !== 'time' && typeof payload.v !== 'number')
+		(kind !== 'time' && typeof payload.v !== 'number') ||
+		(kind === 'trending' && !(Number.isSafeInteger(payload.v) && (payload.v as number) > 0))
 	)
 		throw bad();
 }
@@ -215,6 +222,12 @@ export type ApiResult = {
 	/** Not to be kept: something was missing. */ incomplete?: boolean;
 };
 
+/** The order of each list; Top is `listPopular`, the name apps already call. */
+const SORT: Partial<Record<ApiMethod, Sort>> = {
+	'tools.atmo.apps.listTrending': 'trending',
+	'tools.atmo.apps.listPopular': 'popular'
+};
+
 export async function run(
 	method: ApiMethod,
 	params: Params,
@@ -240,7 +253,7 @@ export async function run(
 	const { tiles, cursor, incomplete } = await listTiles(
 		index,
 		{
-			sort: method === 'tools.atmo.apps.listPopular' ? 'popular' : 'new',
+			sort: SORT[method] ?? 'new',
 			limit: params.limit,
 			cursor: params.cursor,
 			category: params.category,

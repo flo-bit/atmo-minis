@@ -1,0 +1,50 @@
+{
+	"lexicon": 1,
+	"id": "tools.atmo.apps.listTrending",
+	"defs": {
+		"main": {
+			"type": "query",
+			"description": "Mini-apps that accounts installed in the last seven days, most first: each account once, the more recent its install the more it counts, the author's own installs and accounts labelled spam left out. Ranked every ten minutes; a mini-app needs two such accounts to be listed, so the list can be short or empty. Only mini-apps that can run, each once, by accounts that carry no moderation label; a page can hold fewer than `limit` while `cursor` is present. `installs` is still the all-time count.",
+			"parameters": {
+				"type": "params",
+				"properties": {
+					"limit": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 50,
+						"default": 25
+					},
+					"cursor": {
+						"type": "string",
+						"maxLength": 512,
+						"description": "From the previous page of the same method."
+					},
+					"category": {
+						"type": "string",
+						"maxLength": 32,
+						"description": "Only mini-apps in this category, e.g. games. Lower case; game and games are the same."
+					}
+				}
+			},
+			"output": {
+				"encoding": "application/json",
+				"schema": {
+					"type": "object",
+					"required": ["apps"],
+					"properties": {
+						"apps": {
+							"type": "array",
+							"items": {
+								"type": "ref",
+								"ref": "tools.atmo.apps.defs#appView"
+							}
+						},
+						"cursor": {
+							"type": "string"
+						}
+					}
+				}
+			}
+		}
+	}
+}

@@ -70,6 +70,7 @@ describe('/xrpc', () => {
 
 	it.each([
 		['tools.atmo.apps.listPopular', '', 300],
+		['tools.atmo.apps.listTrending', '', 300],
 		['tools.atmo.apps.search', '?q=x', 120],
 		['tools.atmo.apps.getApp', '?uri=at://did:plc:aaaaaaaaaaaaaaaaaaaaaaaa/ing.dasl.masl/3aaa', 60],
 		['tools.atmo.apps.listByAuthor', '?actor=did:plc:aaaaaaaaaaaaaaaaaaaaaaaa', 60]
@@ -157,6 +158,17 @@ describe('/xrpc', () => {
 		expect(broken.headers.get('cache-control')).toBe('no-store');
 		expect(await broken.text()).not.toContain('hunter2');
 		expect(store.size).toBe(0);
+	});
+
+	it('keeps listTrending at the edge under its own key, and limits it as every method', async () => {
+		const store = fakeCache();
+		await get('tools.atmo.apps.listTrending', '?limit=5');
+		await get('tools.atmo.apps.listTrending', '?limit=5');
+		await get('tools.atmo.apps.listPopular', '?limit=5');
+		expect(state.calls).toBe(2);
+		expect([...store.keys()].some((url) => url.includes('listTrending?limit=5'))).toBe(true);
+		limiter.allowed = false;
+		expect((await get('tools.atmo.apps.listTrending')).status).toBe(429);
 	});
 
 	it('limits each client address, before the cache, an IPv6 /64 as one', async () => {
