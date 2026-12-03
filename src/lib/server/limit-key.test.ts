@@ -6,6 +6,11 @@ describe('rate limit key', () => {
 		expect(limitKey('203.0.113.7')).toBe('203.0.113.7');
 	});
 
+	it('takes an IPv4 address written as IPv6 for itself', () => {
+		expect(limitKey('::ffff:203.0.113.7')).toBe('203.0.113.7');
+		expect(limitKey('::FFFF:198.51.100.2')).toBe('198.51.100.2');
+	});
+
 	it('counts an IPv6 /64 as one client, however it is written', () => {
 		const key = '2001:db8:0:1::/64';
 		for (const address of [

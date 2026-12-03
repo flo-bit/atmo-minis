@@ -364,7 +364,9 @@ and anything labelled spam, a scam and the like are not in the API at all.
 An answer that is missing something because an author could not be checked is sent with
 `no-store`, and kept ten seconds at the edge only. Browsers keep an answer 30 seconds. 60
 requests a minute for each client address (an IPv6 /64 counts as one), rate-limit namespace
-`1004`; Contrail's own generated methods are not exposed.
+`1004`; Contrail's own generated methods are not exposed. An app that calls the API from its own
+server shares that limit across all its readers: call it from the browser, or keep its answers
+for as long as they say.
 
 ## Deploying
 
