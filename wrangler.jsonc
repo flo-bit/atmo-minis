@@ -15,24 +15,24 @@
 		"enabled": true,
 		"traces": { "enabled": true, "head_sampling_rate": 1 }
 	},
-	// Nothing below exists on Cloudflare yet: the ids are placeholders, replaced when the
-	// resources are created (README, "Deploying"). Local development needs none of them.
+	// Created on Cloudflare on 3 December 2026 (README, "Deploying"). Local development uses
+	// local copies under .wrangler/state.
 	"d1_databases": [
 		{
 			// The index of mini-apps and installs. Rebuilt from the network at any time.
 			"binding": "DB",
 			"database_name": "atmo-apps-index",
-			"database_id": "00000000-0000-0000-0000-000000000001"
+			"database_id": "4c38204e-fe5d-4422-b655-1a783b3dce9a"
 		},
 		{
 			// Sign-in sessions, and nothing else (see @svelte-atproto/oauth, "Sessions in D1").
 			"binding": "OAUTH_DB",
 			"database_name": "atmo-apps-oauth",
-			"database_id": "00000000-0000-0000-0000-000000000002",
+			"database_id": "292a844a-c793-4b14-91ea-fdbc4355fc16",
 			"migrations_dir": "migrations/oauth"
 		}
 	],
-	"kv_namespaces": [{ "binding": "OAUTH_STATES", "id": "00000000000000000000000000000003" }],
+	"kv_namespaces": [{ "binding": "OAUTH_STATES", "id": "61f9204d9001486d917ebb626385a0f8" }],
 	"vars": {
 		"ORIGIN": "https://apps.atmo.tools",
 		// The accounts whose tools.atmo.moderation.action records take things down here,

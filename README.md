@@ -378,7 +378,9 @@ for as long as they say.
 
 ## Deploying
 
-Nothing exists on Cloudflare yet; the ids in `wrangler.jsonc` are placeholders.
+Deployed on 3 December 2026 to the `flo-bit` account: D1 `atmo-apps-index` and `atmo-apps-oauth`,
+KV `atmo-apps-oauth-states` (their ids are in `wrangler.jsonc`), the three secrets, the custom
+domain. These are the steps that made it; for a new deploy only the last line is needed.
 
 ```sh
 pnpm exec wrangler d1 create atmo-apps-index          # → d1_databases[DB].database_id
