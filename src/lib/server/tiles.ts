@@ -156,7 +156,10 @@ export async function listTiles(
 	}
 	// Words of one letter only: a category filter still applies; nothing else to search by.
 	const search = options.search ? searchQuery(options.search) : undefined;
-	if (options.search && !search && !options.category) return { tiles: [] };
+	if (options.search && !search) {
+		if (!options.category) return { tiles: [] };
+		options = { ...options, search: undefined };
+	}
 	const tiles: Listed[] = [];
 	let cursor = options.cursor;
 	/** An author could not be looked up: the page is missing what would otherwise be on it. */

@@ -536,6 +536,23 @@ describe('search and categories', () => {
 			);
 		expect(await find('a', 'tools')).toEqual(['Tool']);
 		expect(await find('a')).toEqual([]);
+		// A page cut short is continued as a list by category, not as a search.
+		const more = await setup(
+			Array.from({ length: 6 }, (_, i) =>
+				tile('alice', `3c0${i}`, `Tool ${i}`, {
+					start: `bafkreic${i}`,
+					day: i + 1,
+					extra: { categories: ['tools'] }
+				})
+			)
+		);
+		const first = await listTiles(
+			more,
+			{ sort: 'new', limit: 2, search: 'a', category: 'tools' },
+			{ authors }
+		);
+		expect(names(first.tiles)).toEqual(['Tool 5', 'Tool 4']);
+		expect(first.cursor).toBeDefined();
 	});
 
 	it('quotes every word, so that nothing a reader types is query syntax', () => {
