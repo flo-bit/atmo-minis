@@ -95,8 +95,9 @@ export type ListOptions = {
 	search?: string;
 	category?: string;
 	/**
-	 * The answer is for one signed-in reader and is not cached for anyone else: accounts that
-	 * ask to be shown to signed-in readers only are listed. Never set for the public API.
+	 * The answer is for signed-in readers: accounts that ask to be shown to signed-in readers
+	 * only are listed. Kept for signed-in readers alone (Home: one cache for each set of label
+	 * settings), never for anyone signed out. Never set for the public API.
 	 */
 	signedIn?: boolean;
 	/** `api`: covered mini-apps are listed for other apps to cover by their own reader's settings. */

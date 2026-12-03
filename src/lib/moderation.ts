@@ -39,7 +39,8 @@ export const LABELS: Record<string, LabelRule> = {
 	gore: { reason: 'Graphic media', adult: true, choice: 'warn', as: 'graphic-media' },
 	'!warn': { reason: 'Content warning', choice: 'warn', fixed: true },
 	// From Bluesky's moderation service, with its defaults.
-	'sexual-figurative': { reason: 'Suggestive (cartoon)', adult: true, choice: 'ignore' },
+	// Its record says `show`, which is no setting: Bluesky's own client library reads it as warn.
+	'sexual-figurative': { reason: 'Suggestive (cartoon)', adult: true, choice: 'warn' },
 	'self-harm': { reason: 'Self-harm', adult: true, choice: 'warn' },
 	sensitive: { reason: 'Sensitive', adult: true, choice: 'warn' },
 	intolerant: { reason: 'Intolerance', choice: 'warn' },

@@ -8,6 +8,7 @@ import {
 	getTile,
 	isCovered,
 	listTiles,
+	searchQuery,
 	type Deps,
 	type Index,
 	type Listed,
@@ -107,7 +108,13 @@ export function parseParams(method: ApiMethod, search: URLSearchParams): Params 
 	}
 	const cursor = search.get('cursor');
 	if (cursor !== null) {
-		checkCursor(cursor, CURSOR_KIND[method]!);
+		// A search of one-letter words alone is a list by category, in the order of New.
+		const q = search.get('q');
+		const kind =
+			method === 'tools.atmo.apps.search' && q !== null && !searchQuery(q)
+				? 'time'
+				: CURSOR_KIND[method]!;
+		checkCursor(cursor, kind);
 		params.cursor = cursor;
 	}
 	const category = search.get('category');

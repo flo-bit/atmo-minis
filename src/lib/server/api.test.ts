@@ -182,6 +182,25 @@ describe('answers', () => {
 		expect(queries).toHaveLength(1);
 	});
 
+	it('pages a search of one-letter words with a category, as a list by category', async () => {
+		const index = await setup(events);
+		const deps = { authors, categories: async () => ({ shown: [], all: ['games'] }) };
+		const first = (await run(SEARCH, parse(SEARCH, 'q=a&category=games&limit=1'), index, deps))
+			.body as { apps: { name: string }[]; cursor?: string };
+		expect(first.apps).toHaveLength(1);
+		expect(first.cursor).toBeDefined();
+		const next = (
+			await run(
+				SEARCH,
+				parse(SEARCH, `q=a&category=games&limit=1&cursor=${first.cursor}`),
+				index,
+				deps
+			)
+		).body as { apps: { name: string }[] };
+		expect(next.apps).toHaveLength(1);
+		expect(next.apps[0].name).not.toBe(first.apps[0].name);
+	});
+
 	it('pages with cursors that the next request accepts', async () => {
 		const first = await list(POPULAR, 'limit=2');
 		expect(first.apps.map((a) => a.name)).toEqual(['Glider', 'Paper Aces']);

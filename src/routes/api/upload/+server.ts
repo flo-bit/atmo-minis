@@ -14,10 +14,19 @@ import type { RequestHandler } from './$types';
  */
 /**
  * Uploads this isolate holds at once. Each holds up to 10 MiB while it arrives, and about as
- * much again while it is sent on: four stay well inside a Worker's 128 MB.
+ * much again while it is sent on: four stay well inside a Worker's 128 MB. One account holds at
+ * most three of them (its browser sends three at a time), so that it cannot keep others out.
  */
 const MAX_IN_FLIGHT = 4;
+const MAX_IN_FLIGHT_PER_ACCOUNT = 3;
 let inFlight = 0;
+const perAccount = new Map<string, number>();
+
+const busy = () =>
+	Response.json(
+		{ message: 'Busy. Trying again in a moment.' },
+		{ status: 503, headers: { 'retry-after': '2', 'cache-control': 'no-store' } }
+	);
 
 export const POST: RequestHandler = async ({ request, url }) => {
 	// Only this site's own pages upload. (A cross-site page could not send this content type
@@ -26,17 +35,17 @@ export const POST: RequestHandler = async ({ request, url }) => {
 	if (request.headers.get('content-type') !== 'application/octet-stream')
 		error(415, 'Send the file as application/octet-stream');
 	const repo = viewer();
-	// 256 files make a mini-app, sent three at a time: 300 a minute is one and then some.
-	if (await overLimit('UPLOAD_LIMIT', repo.did))
-		error(429, 'Too many files at once. Try again in a minute.');
 	if (!(await repo.can('publish'))) error(403, 'Publishing needs your permission first.');
-	if (inFlight >= MAX_IN_FLIGHT)
-		return Response.json(
-			{ message: 'Busy. Trying again in a moment.' },
-			{ status: 503, headers: { 'retry-after': '2', 'cache-control': 'no-store' } }
-		);
+	// A place is taken before anything else is awaited, and only then is the file counted: a
+	// "busy, try again" costs nothing of the account's 300 a minute.
+	const mine = perAccount.get(repo.did) ?? 0;
+	if (inFlight >= MAX_IN_FLIGHT || mine >= MAX_IN_FLIGHT_PER_ACCOUNT) return busy();
 	inFlight++;
+	perAccount.set(repo.did, mine + 1);
 	try {
+		// 256 files make a mini-app, sent three at a time: 300 a minute is one and then some.
+		if (await overLimit('UPLOAD_LIMIT', repo.did))
+			error(429, 'Too many files at once. Try again in a minute.');
 		let bytes: Uint8Array;
 		try {
 			bytes = await readBody(request, MAX_FILE_BYTES);
@@ -49,5 +58,8 @@ export const POST: RequestHandler = async ({ request, url }) => {
 		return json(blob, { headers: { 'cache-control': 'no-store' } });
 	} finally {
 		inFlight--;
+		const left = (perAccount.get(repo.did) ?? 1) - 1;
+		if (left) perAccount.set(repo.did, left);
+		else perAccount.delete(repo.did);
 	}
 };

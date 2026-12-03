@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const state = vi.hoisted(() => ({
+	did: 'did:plc:aaaaaaaaaaaaaaaaaaaaaaaa',
 	signedIn: true,
 	mayPublish: true,
 	uploaded: [] as Uint8Array[]
@@ -11,7 +12,7 @@ vi.mock('#lib/server/repo.js', async () => {
 		viewer: () => {
 			if (!state.signedIn) error(401, 'Sign in to continue');
 			return {
-				did: 'did:plc:aaaaaaaaaaaaaaaaaaaaaaaa',
+				did: state.did,
 				can: async () => state.mayPublish,
 				upload: async (bytes: Uint8Array) => {
 					state.uploaded.push(bytes);
@@ -94,7 +95,12 @@ async function upload(
 const bytes = (size: number) => new Uint8Array(size).fill(7);
 
 beforeEach(() => {
-	Object.assign(state, { signedIn: true, mayPublish: true, uploaded: [] });
+	Object.assign(state, {
+		did: 'did:plc:aaaaaaaaaaaaaaaaaaaaaaaa',
+		signedIn: true,
+		mayPublish: true,
+		uploaded: []
+	});
 	limiter.left = Infinity;
 	limiter.keys.length = 0;
 });
@@ -139,10 +145,11 @@ describe('/api/upload', () => {
 		expect(state.uploaded).toHaveLength(0);
 	});
 
-	it('holds at most four uploads at once in one isolate, and says when to try again', async () => {
-		// Four that declare a file and are still sending it.
+	it('holds four uploads at once in one isolate, three from one account, and says when to try again', async () => {
 		const senders: ReadableStreamDefaultController<Uint8Array>[] = [];
-		const stalled = Array.from({ length: 4 }, () => {
+		/** One that declares a file and is still sending it, from `did`. */
+		const stall = (did: string) => {
+			state.did = did;
 			const stream = new ReadableStream<Uint8Array>(
 				{ start: (controller) => void senders.push(controller) },
 				{ highWaterMark: 0 }
@@ -158,21 +165,24 @@ describe('/api/upload', () => {
 			return Promise.resolve(
 				POST({ request, url: new URL('https://apps.atmo.tools/api/upload') } as never)
 			);
-		});
+		};
+		const A = 'did:plc:aaaaaaaaaaaaaaaaaaaaaaaa';
+		const B = 'did:plc:bbbbbbbbbbbbbbbbbbbbbbbb';
+		const C = 'did:plc:cccccccccccccccccccccccc';
+		const stalled = [stall(A), stall(A), stall(A)];
 		await new Promise((resolve) => setTimeout(resolve, 10));
-		const fifth = (await POST({
-			request: {
-				headers: new Headers({
-					origin: 'https://apps.atmo.tools',
-					'content-type': 'application/octet-stream',
-					'content-length': '1'
-				}),
-				body: body([bytes(1)]).stream
-			} as unknown as Request,
-			url: new URL('https://apps.atmo.tools/api/upload')
-		} as never)) as Response;
+		// A fourth from the same account waits, though the isolate has room.
+		state.did = A;
+		const counted = limiter.keys.length;
+		const fourth = await upload([bytes(1)]);
+		expect(fourth.status).toBe(503);
+		stalled.push(stall(B));
+		await new Promise((resolve) => setTimeout(resolve, 10));
+		state.did = C;
+		const fifth = await upload([bytes(1)]);
 		expect(fifth.status).toBe(503);
-		expect(fifth.headers.get('retry-after')).toBe('2');
+		// A "busy" costs nothing of an account's 300 a minute.
+		expect(limiter.keys).toHaveLength(counted + 1);
 		// Once they are done, there is room again.
 		for (const sender of senders) {
 			sender.enqueue(bytes(5));

@@ -82,18 +82,23 @@ place redirects.
   since an account can have one record a device.
 
 Lists leave out all but the newest of the records one account published for the same mini-app
-(same start-page CID and name), newest by record key, as atmo.social's profile grid does. The
-older record keeps its page, since installs and links point at it. An index of the app's own
+(same start-page CID and name), newest by record key, as atmo.social's profile grid does. Older
+copies keep their page while the cap below leaves them in the index: the newest 3, and any that
+another account installed. An index of the app's own
 (`idx_tile_dedupe`, made after Contrail's schema in `initIndex`) answers that comparison; without
 it, an account with a thousand records costs a list a million rows read.
 
 **What one account can add** (`src/lib/server/contrail/cap.ts`). Lists still pass over the
 records they leave out, so every ten minutes the cron removes from the index all but the newest
 3 copies of one mini-app by one account, and all but the newest 200 records of an account,
-keeping any record someone installed. It logs a warning (`[index] did:… is over the cap`) for
+keeping any record another account installed (an author's installs of its own copies keep none
+of them). Its count of an account's records leaves out the copies it removes, so a flood of
+copies pushes out no other mini-app. It logs a warning (`[index] did:… is over the cap`) for
 each account it trims. The records stay in their authors' accounts; the pages of the copies it
-removes answer 404. On the index of 3 December the first run removes 183 records: 174 old copies
-from one account that has 202 records for 22 mini-apps, and 9 from three others. The same run
+removes answer 404. On the index of 3 December the first run removes 182 records, all older
+copies of a mini-app whose newest copies stay (no mini-app loses its last copy): 173 from one
+account that has 202 records for 22 mini-apps, and 9 from three others. A run with nothing to
+remove reads about eight rows for each mini-app (3,464 today), 144 times a day. The same run
 removes whatever `EXCLUDED_DIDS` and `HIDDEN_TILES` name (their install records too).
 
 Profiles are not indexed (`profiles: []`): handles, avatars and labels are read from Bluesky's
@@ -162,8 +167,10 @@ content off, so what Bluesky counts as adult (graphic media among it) is never s
 
 These are Bluesky's own defaults for its moderation service's labels (a test checks the table
 against that service's record, `src/lib/fixtures/bluesky-moderation-labeler.json`), stricter in
-two places: `nudity` is adult only here (Bluesky shows it), and the labels in the last two rows
-keep a mini-app off every list whatever a reader chose, since a mini-app is code that runs.
+two places: `nudity` is adult only here (Bluesky shows it), and `spam`, `impersonation`,
+`misleading`, `inauthentic`, `scam`, `security`, `unsafe-link`, `illicit`, `threat` and
+`extremist` keep a mini-app off every list and out of the API whatever a reader chose, since a
+mini-app is code that runs.
 
 A covered card keeps its place with the reason and the author's handle, and nothing of the
 mini-app (no name, no picture is sent or requested) until "Show" asks for that one card. A
@@ -299,8 +306,9 @@ browser holds no token to upload with. A request must say its length and is at m
 The Worker holds only what has arrived, stops at the first byte past the length, gives up on a
 body not all there within 60 seconds, and passes the bytes on (sending them copies them once
 more, so a 10 MiB file needs about 20 MiB while it is sent). One isolate takes four uploads at
-once; a fifth is asked to come back in two seconds, which the browser does. 300 files a minute
-for each account (`UPLOAD_LIMIT`, namespace 1005). Nothing is kept here.
+once, three of them from one account; another is asked to come back in two seconds, which the
+browser does, and that costs nothing of the account's 300 files a minute (`UPLOAD_LIMIT`,
+namespace 1005). Nothing is kept here.
 
 **The record** is the one `@dasl/atile` 3.0.1 writes (`src/lib/publish/record.ts`,
 `files.ts`): `{ $type, cid, tile, createdAt }`, `tile` the manifest with each file under

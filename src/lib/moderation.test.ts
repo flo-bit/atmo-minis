@@ -126,7 +126,7 @@ describe('verdict', () => {
 			expect(page([label]), label).toMatchObject({ action: 'warn', override: false });
 		}
 		const adult: LabelChoices = { adultContent: true, labels: {} };
-		expect(list(['sexual-figurative'], [], adult)).toEqual({ action: 'allow' });
+		expect(list(['sexual-figurative'], [], adult)).toMatchObject({ action: 'warn' });
 		expect(list(['self-harm'], [], adult)).toMatchObject({ action: 'warn', override: true });
 	});
 
@@ -139,7 +139,9 @@ describe('verdict', () => {
 		};
 		for (const value of service.labelValues)
 			expect(Object.hasOwn(LABELS, value) || HIDE_LABELS.has(value), value).toBe(true);
-		const choice = (setting: string) => (setting === 'show' ? 'ignore' : setting);
+		// As @atproto/api's interpretLabelValueDefinition reads it: anything else is warn.
+		const choice = (setting: string) =>
+			setting === 'hide' || setting === 'ignore' ? setting : 'warn';
 		for (const definition of service.labelValueDefinitions) {
 			const rule = LABELS[definition.identifier];
 			expect(rule, definition.identifier).toBeDefined();
