@@ -12,7 +12,8 @@ function account(existing: Listed[] = []) {
 	let n = 0;
 	const repo = {
 		did: did('bob'),
-		list: vi.fn(async () => [...records]),
+		// As the server pages them: at most `most`, oldest last.
+		list: vi.fn(async (_collection: string, most = 500) => records.slice(0, most)),
 		create: vi.fn(async (collection: string, value: Record<string, unknown>) => {
 			await new Promise((resolve) => setTimeout(resolve, 5));
 			const written = { uri: `at://${did('bob')}/${collection}/3new${n++}`, cid: 'c', value };
@@ -33,6 +34,18 @@ const record = (rkey: string, subject = uri): Listed => ({
 	value: { $type: 'ing.dasl.install', subject: { uri: subject, cid: CID }, createdAt: 'x' }
 });
 const shown = vi.fn(async () => ({ cid: CID }));
+
+describe('an account with many install records', () => {
+	it('uninstalls a mini-app whose record comes after the first 500', async () => {
+		const many = Array.from({ length: 700 }, (_, i) =>
+			record(`3o${String(i).padStart(4, '0')}`, tileAt('carol', `3c${i}`))
+		);
+		const { repo, records } = account([...many, record('3late')]);
+		expect(await setInstall(repo, uri, false, shown)).toEqual({ installed: false });
+		expect(records.some((r) => r.uri.endsWith('/3late'))).toBe(false);
+		expect(records).toHaveLength(700);
+	});
+});
 
 describe('installing', () => {
 	it('writes the record mu writes, with the mini-app’s current CID, and tells the index', async () => {

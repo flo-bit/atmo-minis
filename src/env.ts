@@ -7,6 +7,7 @@ const optional = { schema: (value: string | undefined) => value || undefined };
 export const variables = defineEnvVars({
 	ORIGIN: optional,
 	COOKIE_SECRET: optional,
-	CLIENT_ASSERTION_KEY: optional,
-	MOCK_ACCOUNT: optional
+	CLIENT_ASSERTION_KEY: optional
 });
+// MOCK_ACCOUNT (the pretend account, `server/mock.ts`) is read from the Worker's own variables,
+// under `vite dev` alone; nothing declares it for a build.

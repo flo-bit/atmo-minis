@@ -78,6 +78,7 @@ export function mockRepo(): Repo {
 			blobs.set(cid, stored);
 			return { $type: 'blob', ref: { $link: cid }, ...stored };
 		},
+		hasBlob: async (cid) => blobs.has(cid),
 		async changed(uris) {
 			const { db, contrail } = await index();
 			const events = uris.map((uri) => {

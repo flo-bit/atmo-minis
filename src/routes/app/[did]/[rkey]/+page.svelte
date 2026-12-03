@@ -100,6 +100,10 @@
 			</div>
 		</header>
 
+		{#if tile.description}
+			<p class="-mt-2 wrap-anywhere text-base-700 dark:text-base-300">{tile.description}</p>
+		{/if}
+
 		<div class="flex flex-wrap items-center gap-2">
 			<InstallButton uri={tile.uri} {installed} onchange={(on) => (installed = on)} />
 			<Button variant="ghost" onclick={share}>
@@ -122,11 +126,11 @@
 
 		{#if pointer}
 			<!-- Nothing of the mini-app is loaded until Play is pressed; its picture is the CDN's. -->
+			<!-- The description is the page's: the player's card would only repeat it. -->
 			<TilePlayer
 				{pointer}
 				host={tileHost}
 				title={tile.name}
-				description={tile.description}
 				image={tile.screenshot ?? tile.icon}
 				author={{ did: author.did, handle: author.handle, href: authorHref }}
 				chrome={phone.current ? 62 : 0}

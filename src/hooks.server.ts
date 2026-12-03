@@ -3,6 +3,7 @@ import { json } from '@sveltejs/kit';
 import type { AtprotoAuth } from '@svelte-atproto/oauth/server';
 import { getAuth } from '#lib/atproto/index.js';
 import { API_METHODS } from '#lib/server/api-methods.js';
+import { CONTENT_SECURITY_POLICY } from '#lib/server/headers.js';
 import {
 	MOCK_COOKIE,
 	MOCK_DID,
@@ -78,6 +79,8 @@ export const handle: Handle = async (input) => {
 	if (!headers.has('x-frame-options')) headers.set('x-frame-options', 'DENY');
 
 	const isHtml = (headers.get('content-type') ?? '').includes('text/html');
+	if (isHtml && !headers.has('content-security-policy'))
+		headers.set('content-security-policy', CONTENT_SECURITY_POLICY);
 	const isPersonalized =
 		(!isApi && !!event.locals.did) || PRIVATE_PATH.test(url.pathname) || headers.has('set-cookie');
 

@@ -25,7 +25,7 @@
 	import { Button, Icon, Input, Label, Select, Textarea } from '@atmo-dev/kit';
 	import { Camera, FolderOpen, ImagePlus } from '@sketchyicons/svelte';
 	import { requestPermissions } from '@svelte-atproto/oauth/client';
-	import { existingBlobs, publishTile } from '../apps.remote.js';
+	import { existingBlobs, haveBlob, publishTile } from '../apps.remote.js';
 	import { selectFiles } from '../publish/files.js';
 	import { fromDrop, fromInput, type Source } from '../publish/folder.js';
 	import { MANIFEST_NAMES, parseManifest } from '../publish/manifest.js';
@@ -342,6 +342,7 @@
 			};
 			await uploadAll(pending, done, {
 				existing: await existingBlobs(),
+				confirm: (cid) => haveBlob(cid),
 				onprogress: (next) => (progress = next)
 			});
 

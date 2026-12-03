@@ -11,20 +11,20 @@
 
 	// A covered card has nothing of the mini-app but who made it and why it is covered. "Show"
 	// asks for the rest of this one card, and only then are its name and pictures shown.
-	let revealed = $state<{ of: Listed; card: Shown }>();
+	let revealed = $state<Shown>();
 	let tile = $derived(
-		isCovered(given) ? (revealed?.of === given ? revealed.card : undefined) : given
+		isCovered(given) ? (revealed?.uri === given.uri ? revealed : undefined) : given
 	);
 	let busy = $state(false);
 	let problem = $state('');
 
 	async function show() {
 		if (busy || !isCovered(given)) return;
-		const of = given;
+		const { uri } = given;
 		busy = true;
 		problem = '';
 		try {
-			revealed = { of, card: await uncover(of.uri) };
+			revealed = await uncover(uri);
 		} catch {
 			problem = 'Could not show it.';
 		} finally {

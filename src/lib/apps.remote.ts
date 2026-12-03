@@ -1,4 +1,5 @@
 import { error } from '@sveltejs/kit';
+import { dev } from '$app/env';
 import { command, getRequestEvent, query } from '$app/server';
 import { parseTilePointer } from '@atmo-dev/kit/tiles-data';
 import { createTID } from '@svelte-atproto/oauth/helper';
@@ -16,7 +17,7 @@ import { MOCK_DID } from './server/mock.js';
 import { moreTiles as more } from './server/more.js';
 import { viewer, viewerDid } from './server/repo.js';
 import { readerChoices } from './server/choices.js';
-import { pageLimited } from './server/rate-limit.js';
+import { overLimit, pageLimited } from './server/rate-limit.js';
 import { getTile, uncovered, type Shown } from './server/tiles.js';
 import { CID, RKEY, TILE, tileUri } from './site.js';
 
@@ -35,7 +36,8 @@ export const setInstalled = command(v.object({ uri: tile, on: v.boolean() }), as
 	try {
 		return await setInstall(repo, input.uri, input.on, async (did, rkey) => {
 			// The record as its author has it now, so that what is recorded is its current version.
-			if (did !== MOCK_DID) await notify(`at://${did}/${TILE}/${rkey}`);
+			// (The pretend account's records are in the index already; a build has no such account.)
+			if (!(dev && did === MOCK_DID)) await notify(`at://${did}/${TILE}/${rkey}`);
 			const found = await getTile(await index(), did, rkey, {
 				signedIn: true,
 				choices: await readerChoices(repo.did)
@@ -122,6 +124,17 @@ export const existingBlobs = query(async () => {
 		}
 	}
 	return blobs;
+});
+
+/**
+ * Whether the account's server has a file one of its mini-apps names, before it is left out of
+ * an upload. Counted with the uploads.
+ */
+export const haveBlob = query(v.pipe(v.string(), v.regex(CID)), async (cid) => {
+	const repo = viewer();
+	if (await overLimit('UPLOAD_LIMIT', repo.did))
+		error(429, 'Too many files at once. Try again in a minute.');
+	return repo.hasBlob(cid);
 });
 
 const picture = v.object({

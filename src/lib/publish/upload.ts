@@ -31,19 +31,25 @@ export const CONCURRENCY = 3;
 
 /**
  * Makes sure every file is on the account's server and fills `done` with the reference for
- * each. A file already in `done`, or among `existing` (by the CID of its bytes and its size),
- * is not sent. Throws at the first failure, once the uploads under way have ended; calling
- * it again with the same `done` continues.
+ * each. A file already in `done`, or among `existing` (by the CID of its bytes and its size)
+ * and still on the account's server (`confirm`), is not sent. Throws at the first failure, once
+ * the uploads under way have ended; calling it again with the same `done` continues.
  */
 export async function uploadAll(
 	files: Pending[],
 	done: Map<string, BlobRef>,
 	{
 		existing = {},
+		confirm = async () => true,
 		send = sendToAccount,
 		onprogress
 	}: {
 		existing?: Record<string, BlobRef>;
+		/**
+		 * Whether the account's server has the file: one of its records naming it does not make
+		 * it so (an account moved from another server can be missing some).
+		 */
+		confirm?: (cid: string) => Promise<boolean>;
 		send?: Send;
 		onprogress?: (progress: Progress) => void;
 	} = {}
@@ -66,7 +72,7 @@ export async function uploadAll(
 				const bytes = await file.read();
 				const cid = await fileCid(bytes);
 				const there = existing[cid];
-				if (there && there.size === bytes.length) {
+				if (there && there.size === bytes.length && (await confirm(cid).catch(() => false))) {
 					done.set(file.resource, there);
 					progress.reused++;
 				} else {

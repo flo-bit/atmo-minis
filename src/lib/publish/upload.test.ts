@@ -59,6 +59,26 @@ describe('uploading a mini-app’s files', () => {
 		expect(reused).toBe(1);
 	});
 
+	it('sends again what a record names but the account’s server does not have', async () => {
+		const { send, sent } = server();
+		const there = async (text: string): Promise<BlobRef> => ({
+			$type: 'blob',
+			ref: { $link: await fileCid(bytesOf(text)) },
+			mimeType: 'text/javascript',
+			size: bytesOf(text).length
+		});
+		const a = await there('aa');
+		const b = await there('bbb');
+		const asked: string[] = [];
+		await uploadAll([file('/a.js', 'aa'), file('/b.js', 'bbb')], new Map(), {
+			send,
+			existing: { [a.ref.$link]: a, [b.ref.$link]: b },
+			confirm: async (cid) => (asked.push(cid), cid === a.ref.$link)
+		});
+		expect(sent).toEqual(['bbb']);
+		expect(asked.sort()).toEqual([a.ref.$link, b.ref.$link].sort());
+	});
+
 	it('continues after a failed file without sending the others again', async () => {
 		const first = server('bbb');
 		const done = new Map<string, BlobRef>();

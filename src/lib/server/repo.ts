@@ -23,6 +23,8 @@ export type Repo = {
 	remove(collection: string, rkey: string): Promise<void>;
 	/** As `application/octet-stream`, as atile uploads; answers with the server's own reference. */
 	upload(bytes: Uint8Array): Promise<unknown>;
+	/** Whether the account's server has this file. Not sure is no: sending it again is safe. */
+	hasBlob(cid: string): Promise<boolean>;
 	/** Tells the index about records that were just written or deleted. */
 	changed(uris: string[]): Promise<void>;
 	can(what: 'install' | 'publish'): Promise<boolean>;
@@ -146,6 +148,19 @@ export function viewer(): Repo {
 			if (!response.ok) refuse(response, 'deleteRecord');
 		},
 		upload: (bytes) => uploadBlob(client, bytes, call),
+		async hasBlob(cid) {
+			const query = new URLSearchParams({ did, cid });
+			try {
+				const response = await client.handler(`/xrpc/com.atproto.sync.getBlob?${query}`, {
+					method: 'HEAD',
+					signal: AbortSignal.timeout(10_000)
+				});
+				await response.body?.cancel();
+				return response.ok;
+			} catch {
+				return false;
+			}
+		},
 		changed: (uris) => notify(uris),
 		async can(what) {
 			const api = getAuth().api;

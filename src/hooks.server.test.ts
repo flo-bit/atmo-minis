@@ -46,6 +46,10 @@ describe('every response', () => {
 		expect(res.headers.get('vary')).toBe('Cookie');
 		expect(res.headers.get('x-frame-options')).toBe('DENY');
 		expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+		const csp = res.headers.get('content-security-policy') ?? '';
+		expect(csp).toContain("img-src 'self' https://cdn.bsky.app data: blob:");
+		expect(csp).toContain('frame-src https://*.webtil.es');
+		expect(csp).toContain("frame-ancestors 'none'");
 	});
 
 	it('nothing a signed-in reader gets is kept by anyone', async () => {
