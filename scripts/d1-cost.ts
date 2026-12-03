@@ -5,6 +5,8 @@
 //     --distinct     # ... 1,624 different mini-apps instead
 //     --label spam   # ... and its account carries this label
 //   --cap            # the cron's cap runs first (`server/contrail/cap.ts`), after any flood
+//   --installs 2000  # 2,000 fresh accounts each install the flood's mini-app (or every mini-app
+//                    # with --distinct) within the last hour, before Trending is ranked
 //   pnpm dlx tsx scripts/d1-cost.ts --no-index      # without the app's own indexes
 import { Contrail, createIngestEvent, ingestRecords } from '@atmo-dev/contrail';
 import { cpSync, mkdtempSync, rmSync } from 'node:fs';
@@ -13,6 +15,7 @@ import { join } from 'node:path';
 import { getPlatformProxy } from 'wrangler';
 import config, { createAppIndexes } from '../src/lib/contrail.config.js';
 import { capIndex } from '../src/lib/server/contrail/cap.js';
+import { rankTrending } from '../src/lib/server/contrail/trending.js';
 import type { Author } from '../src/lib/moderation.js';
 import {
 	getTile,
@@ -28,6 +31,7 @@ const withIndex = !args.includes('--no-index');
 const distinct = args.includes('--distinct');
 const label = args.includes('--label') ? args[args.indexOf('--label') + 1] : undefined;
 const capped = args.includes('--cap');
+const installs = args.includes('--installs') ? Number(args[args.indexOf('--installs') + 1]) : 0;
 
 const copy = mkdtempSync(join(tmpdir(), 'atmo-apps-cost-'));
 cpSync('.wrangler/state/v3', join(copy, 'v3'), { recursive: true });
@@ -116,6 +120,39 @@ if (inflate) {
 		await ingestRecords(env.DB, events.slice(i, i + 200), contrail.config);
 }
 
+if (installs) {
+	// Fresh accounts that install what the flooding account published, as the stream brings it.
+	const targets = (
+		await env.DB.prepare(
+			`SELECT uri FROM records_tile WHERE did = ? ORDER BY rkey DESC LIMIT ${distinct ? 200 : 1}`
+		)
+			.bind(inflate ? SPAMMER : FLORIAN)
+			.all<{ uri: string }>()
+	).results.map((row) => row.uri);
+	const at = Date.now() * 1000;
+	const events = Array.from({ length: installs }, (_, i) => {
+		const subject = targets[i % targets.length];
+		return createIngestEvent({
+			did: `did:plc:ring${String(i).padStart(20, '0')}`,
+			collection: 'ing.dasl.install',
+			rkey: '3zzzzzzzzzz22',
+			operation: 'create',
+			cid: `bafyreiring${String(i).padStart(10, '0')}${'a'.repeat(38)}`,
+			value: {
+				$type: 'ing.dasl.install',
+				subject: {
+					uri: subject,
+					cid: 'bafyreifhvvk4nma7f26h5dg4usmqwnprddehmbnwlvtkqmrnwomhljny2u'
+				},
+				createdAt: new Date(at / 1000 - i * 1000).toISOString()
+			},
+			timeUs: at - i * 1000
+		});
+	});
+	for (let i = 0; i < events.length; i += 200)
+		await ingestRecords(env.DB, events.slice(i, i + 200), contrail.config);
+}
+
 if (capped) {
 	// What the first runs remove, with each record's name and how many copies of it stay.
 	const names = new Map(
@@ -185,14 +222,26 @@ console.log(
 	`${(await env.DB.prepare('SELECT COUNT(*) AS n FROM records_tile').first<{ n: number }>())!.n} mini-app records` +
 		`${inflate ? `; one account added ${inflate} ${distinct ? 'different mini-apps' : 'copies of one mini-app'}${label ? `, labelled ${label}` : ''}${capped ? ', then the cap ran' : ''}` : ''}; dedupe index ${withIndex ? 'on' : 'off'}\n`
 );
+// Trending as the cron ranks it: the first run writes the table, the next finds it unchanged.
+await measure('Ranking Trending, first run', () => rankTrending(db as never));
+await measure('Ranking Trending, unchanged', () => rankTrending(db as never));
 const used = await listCategories(index, 100);
 const rarest = used.at(-1)?.name ?? 'games';
 
-await measure('Home: Popular (12)', () =>
+await measure('Home: Trending (12)', () =>
+	listTiles(index, { sort: 'trending', limit: 12 }, { authors })
+);
+await measure('API: listTrending (50)', () =>
+	listTiles(index, { sort: 'trending', limit: 50 }, { authors })
+);
+await measure('Trending, rarest category (50)', () =>
+	listTiles(index, { sort: 'trending', limit: 50, category: rarest }, { authors })
+);
+await measure('Home: Top (12)', () =>
 	listTiles(index, { sort: 'popular', limit: 12 }, { authors })
 );
 await measure('Home: New (12)', () => listTiles(index, { sort: 'new', limit: 12 }, { authors }));
-await measure('API: listPopular (50)', () =>
+await measure('API: listPopular (Top, 50)', () =>
 	listTiles(index, { sort: 'popular', limit: 50 }, { authors })
 );
 await measure('API: listNew (50)', () => listTiles(index, { sort: 'new', limit: 50 }, { authors }));

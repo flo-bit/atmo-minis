@@ -1,7 +1,7 @@
 # atmo apps
 
-A small store for mini-apps at `apps.atmo.tools`: browse by popularity, play, install, your
-library, and publish one by dropping a folder.
+A small store for mini-apps at `apps.atmo.tools`: browse what is trending, the top and the new
+ones, play, install, your library, and publish one by dropping a folder.
 
 A mini-app is a [DASL web tile](https://dasl.ing/tiles.html): an `ing.dasl.masl` record in its
 author's account, with every file a blob on the author's server. Installing one writes an
@@ -52,15 +52,16 @@ node scripts/try-play.mjs                     # what loads before and after Play
 node scripts/try-post.mjs <dir>               # sign-in's permissions, posting, signing in again (MOCK_ACCOUNT=1)
 pnpm og:generate                              # static/og.png, the preview of pages without a picture
 pnpm dlx tsx scripts/d1-cost.ts               # D1 rows read by each page, on a copy of the index
-pnpm dlx tsx scripts/d1-cost.ts --inflate 1624 [--distinct] [--label spam] [--cap]
+pnpm dlx tsx scripts/d1-cost.ts --inflate 1624 [--distinct] [--label spam] [--cap] [--installs 2000]
                                               # one account floods the index first (see the script)
+pnpm dlx tsx scripts/trending-preview.ts      # Trending as the cron would rank it now (reads Bluesky's API)
 ```
 
 ## Routes
 
 | Route                                  | Shows                                                                         |
 | -------------------------------------- | ----------------------------------------------------------------------------- |
-| `/`                                    | Popular (by installs) and New                                                 |
+| `/`                                    | Trending, Top (by installs) and New                                           |
 | `/app/{did}/{rkey}`                    | A mini-app: play, install, share, post, copy its at-URI, report; edit, delete |
 | `/app/{did}/{rkey}/edit`               | Changing your own mini-app                                                    |
 | `/profile/{handle or did}`             | An account's mini-apps                                                        |
@@ -104,6 +105,44 @@ account that has 202 records for 22 mini-apps, and 9 from three others. A run wi
 remove reads about eight rows for each mini-app (3,464 today), 144 times a day. The same run
 removes whatever `EXCLUDED_DIDS` and `HIDDEN_TILES` name (their install records too).
 
+## Trending
+
+`src/lib/server/contrail/trending.ts`. Contrail's install counts are all-time (Top). Trending is
+what accounts installed lately, so a new mini-app people are installing now rises above old
+totals. Every ten minutes, after the cap, the cron ranks it into a small table of the app's own
+(`app_trending`: rank, mini-app, accounts; at most 200 rows, made with the app's indexes, no
+migration), and Home and `listTrending` read that table, never the install records.
+
+- **Window:** installs of the last 7 days, each weighing half as much a day older (a one-day
+  half-life). With only the window, Trending today would be Top: every install in the index is
+  from the last four days. The half-life is what lifts a mini-app ten accounts installed today
+  (Proud Run, third) above those installed by more accounts three days ago.
+- **Who counts:** each account once for a mini-app, by its first install record (another
+  device's record of an earlier install is not a new install). Not the author's own installs.
+  Not an account the index hides (a moderator's takedown; `EXCLUDED_DIDS` lose their install
+  records to the cap), labelled spam or the like, or hidden. Installing accounts are looked up on
+  Bluesky's API as authors are (200 a run, kept five minutes): one made less than a week before
+  it installed weighs a quarter, as does one the API does not show (not on Bluesky, or taken
+  down there) or one that could not be looked up. An account that installed more than ten
+  mini-apps in the window has its weight spread over all of them.
+- **Thin data:** a mini-app needs two accounts in the window. With none, Home leaves Trending out
+  rather than show an empty list, and `listTrending` answers `[]`; it does not fill in with New
+  (Top and New are right under it). Ties go to more accounts, then the latest install.
+- **An install's time** is its record's `time_us`: Contrail takes `createdAt`, but never later
+  than when it saw the record (stream, backfill or notify), so a backdated install only counts
+  less, and a future date counts as now. For backfilled records that is their own `createdAt`,
+  so a fresh backfill ranks the same as the live index.
+- **Moderation** of the mini-apps is the lists' own, as for Top: what `listed()` leaves out
+  (older copies, the operator's lists, takedowns) is left out by the query that reads the table,
+  labels by `verdict`, and the cap removes what it removes. The table may hold what a list then
+  leaves out; that costs a few rows read.
+- **What is left:** a ring of a few hundred older, unlabelled accounts that all install one
+  mini-app can still put it on top for a week; that is a takedown (of the mini-app or the
+  accounts). Accounts that are not on Bluesky (most mu users' are) cannot be told apart from
+  fresh ones, so they weigh a quarter. More than 200 installing accounts in a week all count, but
+  those beyond the first 200 a run are not looked up and weigh a quarter. Ranked every ten
+  minutes (the edge keeps answers five more), so a new trend shows within fifteen.
+
 Profiles are not indexed (`profiles: []`): handles, avatars and labels are read from Bluesky's
 API when needed, so the profile traffic of the whole network does not pass through the index.
 
@@ -118,14 +157,24 @@ index through the stream with 1,624 records, before the cap runs and after:
 
 | Request                      | Today | Today, capped | 1,624 copies of one mini-app | capped | 1,624 different ones, account labelled spam | capped |
 | ---------------------------- | ----: | ------------: | ---------------------------: | -----: | ------------------------------------------: | -----: |
+| Home Trending (12)           |    80 |            80 |                           80 |     80 |                             220 (3 queries) |    220 |
+| API `listTrending` (50)      |   220 |           220 |                          225 |    225 |                             750 (3 queries) |    750 |
 | Home New (12)                |    90 |            90 |                        9,828 |    102 |                             254 (3 queries) |    254 |
 | API `listNew` (50)           |   260 |           260 |                        9,998 |    272 |                             764 (3 queries) |    764 |
 | The rarest category (50)     | 3,180 |         2,084 |                       12,922 |  2,100 |                                       9,676 |  2,884 |
 | Search "an" (50)             | 1,413 |         1,413 |                        1,413 |  1,413 |                                       1,413 |  1,413 |
 | That account's own list (24) |     – |             – |                        9,744 |     18 |                          24,027 (3 queries) |  2,667 |
 
-Home Popular 84, an author 106, one mini-app 3, a library about 200. A flood costs its full
-price for at most ten minutes, until the next capping run. The list filtered by the rarest
+Home Top 84, an author 106, one mini-app 3, a library about 200. A flood costs its full
+price for at most ten minutes, until the next capping run. Trending's flood columns add 2,000
+fresh accounts installing the flood's mini-apps (`--installs 2000`): its lists do not grow with
+installs or records.
+
+Ranking Trending (each ten minutes, and once on any minute while the table is empty) reads about
+three rows for each install record of the last week, by Contrail's time index: about 1,050 today,
+about 7,100 with 2,000 more installs in the week, and nothing else grows it. It writes the table (one
+row a ranked mini-app, 44 today) only when the order or a count changed. On other minutes the
+cron reads one row to see that the table is not empty. The list filtered by the rarest
 category passes over the whole index, so its cost grows with the index, by about four rows a
 record.
 
@@ -208,7 +257,7 @@ only takedown is the operator's lists in `src/lib/contrail.config.ts`:
 3. The stored rows go by themselves: the cron's capping run removes them within ten minutes,
    install records of an excluded account included (`[index]` lines in the Worker's logs).
 4. Caches let it linger at most a minute on Home, search and author pages, five minutes in the
-   API's Popular, 30 seconds in browsers.
+   API's `listTrending` and `listPopular`, 30 seconds in browsers.
 
 **One account flooding the index** (thousands of records): the cap trims it within ten minutes
 and logs `[index] did:… is over the cap`. If it is abuse rather than a prolific author, take the
@@ -362,13 +411,16 @@ GET only, any origin, no cookies, at `/xrpc/{method}`. Lexicons in `lexicons/too
 
 | Method                         | Parameters                         | Edge cache |
 | ------------------------------ | ---------------------------------- | ---------- |
+| `tools.atmo.apps.listTrending` | `limit`, `cursor`, `category`      | 5 min      |
 | `tools.atmo.apps.listPopular`  | `limit`, `cursor`, `category`      | 5 min      |
 | `tools.atmo.apps.listNew`      | `limit`, `cursor`, `category`      | 1 min      |
 | `tools.atmo.apps.listByAuthor` | `actor` (a DID), `limit`, `cursor` | 1 min      |
 | `tools.atmo.apps.getApp`       | `uri`                              | 1 min      |
 | `tools.atmo.apps.search`       | `q`, `limit`, `cursor`, `category` | 2 min      |
 
-`limit` is 1 to 50 (25). Unknown or repeated parameters are refused. A `category` no listed
+`listPopular` is Top, by installs of all time; `listTrending` is "Trending" above, with the same
+items (`installs` is still the all-time count) and a cursor of its own. `limit` is 1 to 50 (25).
+Unknown or repeated parameters are refused. A `category` no listed
 mini-app has lists nothing. Lists answer `{ apps, cursor? }`, `getApp` answers `{ app }`:
 
 ```json
