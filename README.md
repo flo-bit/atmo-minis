@@ -44,10 +44,12 @@ not wired up here.
 
 ```sh
 pnpm check && pnpm lint && pnpm test && pnpm build
+pnpm test:built                               # builds, then runs the built Worker's scheduled()
 node scripts/screenshots.mjs <dir>            # every page, phone and desktop, light and dark
 node scripts/try-publish.mjs <folder> <dir>   # install, library, publish, edit, delete (MOCK_ACCOUNT=1)
 node scripts/try-play.mjs                     # what loads before and after Play
-pnpm dlx tsx scripts/d1-cost.ts               # D1 rows read by each page
+pnpm dlx tsx scripts/d1-cost.ts               # D1 rows read by each page, on a copy of the index
+pnpm dlx tsx scripts/d1-cost.ts --inflate 1624  # the same with one account of 1,624 records more
 ```
 
 ## Routes
@@ -80,7 +82,9 @@ place redirects.
 
 Lists leave out all but the newest of the records one account published for the same mini-app
 (same start-page CID and name), newest by record key, as atmo.social's profile grid does. The
-older record keeps its page, since installs and links point at it.
+older record keeps its page, since installs and links point at it. An index of the app's own
+(`idx_tile_dedupe`, made after Contrail's schema in `initIndex`) answers that comparison; without
+it, an account with a thousand records costs a list a million rows read.
 
 Profiles are not indexed (`profiles: []`): handles, avatars and labels are read from Bluesky's
 API when needed, so the profile traffic of the whole network does not pass through the index.
@@ -90,49 +94,113 @@ Ingestion is a minute cron (`contrail append-scheduled` patches the built Worker
 few commits an hour.
 
 After the backfill of 3 December 2026: 595 runnable mini-apps by 116 accounts (381 after
-collapsing republished ones), 310 installs by 101 accounts, in a 5.6 MB database. A page reads
-150 to 900 rows in one query; a mini-app's own page reads 3.
+collapsing republished ones), 310 installs by 101 accounts, in a 5.6 MB database. Rows read
+(`scripts/d1-cost.ts`): Home 84 and 90, the API's lists of 50 about 260, an author 106, one
+mini-app 3. The most expensive is a list filtered by the rarest category, which passes over the
+whole index: about 3,200 rows (13,000 with one account of 1,624 junk records more; it grows with
+the index, by about six rows a record). Search for a two-letter prefix reads about 1,400; words
+of one letter are left out of a search.
+
+What keeps that bounded:
+
+- A list takes only a category some listed mini-app has (the 100 most used, kept ten minutes);
+  any other word lists nothing, without a query.
+- The API, search, author pages and "Show more" are limited to 60 requests a minute for each
+  client address (`API_LIMIT`, namespace 1004; pages under keys of their own). Home, search and
+  author pages are kept a minute at the edge for signed-out readers.
+- When Bluesky's API is down and nobody on a page could be checked, one page is read, not three,
+  and the answer is kept ten seconds at the edge (and by no client).
 
 ## Moderation
 
 Any mini-app that carries no label may run: there is no allowlist. A mini-app is moderated by
-its author's account (`src/lib/moderation.ts`, `src/lib/server/authors.ts`):
+the labels on its author's account and on the record itself (`src/lib/moderation.ts`, one
+function every list, page and API method goes by). Labels come from Bluesky's public API
+(`app.bsky.actor.getProfiles`, 25 accounts a request, kept five minutes) and from the record's
+self-labels. An account the API leaves out (taken down, deactivated, deleted) is gone, not clean;
+a failed lookup is never kept, and never treated as "no labels".
 
-| What is known of the author                                                           | Lists, search, API                    | Its own page                          |
-| ------------------------------------------------------------------------------------- | ------------------------------------- | ------------------------------------- |
-| No label                                                                              | shown                                 | shown                                 |
-| `!hide`, `!takedown`, `!suspend`, `dmca-violation`, `doxxing`, or the account is gone | not shown                             | 404                                   |
-| `porn`, `sexual`, `nudity`, `graphic-media`, `gore`, `!warn`                          | not shown                             | covered until "Show"; no link preview |
-| `!no-unauthenticated`                                                                 | signed-in readers only; never the API | signed-in readers only                |
-| **The lookup failed**                                                                 | not shown, answer not cached          | 503: nothing is shown                 |
+Covering follows Bluesky, with Bluesky's defaults for every reader, signed in or not (adult
+content off):
 
-The same labels on the record itself (`labels`, self-labels) hide or cover that one mini-app.
-Labels come from Bluesky's public API (`app.bsky.actor.getProfiles`, 25 accounts a request,
-kept five minutes). An account the API leaves out (taken down, deactivated, deleted) is gone,
-not clean. A failed lookup is never kept, and never treated as "no labels".
+| Label (account or record)                                                                           | Lists, library                       | Its own page           | The public API                     |
+| --------------------------------------------------------------------------------------------------- | ------------------------------------ | ---------------------- | ---------------------------------- |
+| none                                                                                                | shown                                | shown                  | shown                              |
+| `graphic-media`, `gore`, `!warn`                                                                    | covered card, "Show" uncovers it     | covered until "Show"   | a stub in lists, whole in `getApp` |
+| `porn`, `sexual`, `nudity`                                                                          | not shown                            | covered, no "Show"     | a stub in lists, whole in `getApp` |
+| `spam`, `impersonation`, `scam`, `misleading`, `security`, `unsafe-link`, `inauthentic`             | not shown                            | covered until "Show"   | not there                          |
+| `!hide`, `!takedown`, `!suspend`, `dmca-violation`, `doxxing`, the account is gone, taken down here | not shown (library: "Not available") | 404                    | not there                          |
+| `!no-unauthenticated` (account or record)                                                           | signed-in readers only               | signed-in readers only | not there                          |
+| **the lookup failed**                                                                               | not shown                            | 503: nothing is shown  | 503, or left out of lists          |
 
-Every list, page and API method gets its mini-apps from `src/lib/server/tiles.ts`
-(`listTiles`, `getTile`, `library`), which applies this. Contrail's own moderation
-(`moderation_hidden`: account deactivation seen on the stream, moderator actions) applies under
-it. The operator's own lists are `EXCLUDED_DIDS` and `HIDDEN_TILES` in the Contrail config.
-Reports go by email (`reports@atmo.social`) from the report link on a mini-app's or an
-account's page.
+A covered card keeps its place with the reason and the author's handle, and nothing of the
+mini-app (no name, no picture is sent or requested) until "Show" asks for that one card. A
+labelled mini-app has no link preview of its own. Its author always sees their own.
+
+**The reader's own label settings** are in their Bluesky preferences, which the app does not
+read: that needs one more permission at sign-in (`rpc:app.bsky.actor.getPreferences?aud=*`),
+which hands over the whole preferences blob, birth date and muted words included. The one place
+to plug them in is `readerChoices` (`src/lib/server/choices.ts`); `verdict` already goes by
+them (adult content on, a label set to hide, warn or show).
+
+Contrail's own moderation applies under all of this: account deactivation seen on the stream,
+and the operator's takedowns. The operator's lists in code are `EXCLUDED_DIDS` and
+`HIDDEN_TILES` in the Contrail config (a deploy). Reports go by email (`reports@atmo.social`)
+from the report link on a mini-app's or an account's page.
+
+### Taking something down
+
+No deploy: a public `tools.atmo.moderation.action` record in a moderator's account. The
+moderators are the accounts in `MODERATOR_DIDS` (comma-separated, a variable of the Worker;
+empty, nobody can). Set it before the first backfill.
+
+1. In the moderator's account, create a record of the collection
+   `tools.atmo.moderation.action` (with pdsls.dev, goat, or `createModerationAction` from
+   `@atmo-dev/contrail/moderation`):
+
+   ```json
+   {
+   	"$type": "tools.atmo.moderation.action",
+   	"subject": "at://did:plc:…/ing.dasl.masl/3n…",
+   	"action": "!takedown",
+   	"createdAt": "2026-12-04T12:00:00.000Z"
+   }
+   ```
+
+   `subject` is a mini-app's at-URI (that record) or an account's DID (all of its mini-apps and
+   its page). Optional: `expiresAt`. No reason or note: the record is public, and extra fields
+   are refused.
+
+2. The next minute's cron takes it in (from the stream, and by reading the moderator's records
+   every cycle). From then on it is in no list, page, count or API answer. Caches let it linger
+   at most: a minute on Home, search and author pages, five minutes in the API's Popular, 30
+   seconds in browsers.
+3. To undo it, delete the record.
 
 Nothing of a mini-app is fetched before Play except its pictures through Bluesky's image CDN.
 It runs in Kit's `TilePlayer` (the loading server's throwaway origin and sandbox), one at a
 time, and stops when the app navigates. Names and descriptions are plain text, cut to length;
-SVG pictures are never used.
+SVG pictures are never used. Pages send a Content-Security-Policy: pictures only from the page
+and the image CDN, frames only from `*.webtil.es`.
 
 ## Installing
 
 `src/lib/server/installs.ts`. The record mu writes: `{ $type, subject: { uri, cid }, createdAt }`
 with the mini-app's at-URI by DID and its current CID. Asked twice at once it writes once;
-uninstalling deletes every record for the mini-app. After a write the index is told (`notify`),
-so the count and the library are right on the next load. The button changes at once and goes
-back if the write fails.
+uninstalling deletes every record for the mini-app (it reads up to 10,000 install records to
+find them). After a write the index is told (`notify`), so the count and the library are right
+on the next load. The button changes at once and goes back if the write fails.
+
+An install points at the mini-app's address, not at a version: its `subject.cid` is the
+version installed, and goes stale when the author updates the mini-app (the address stays the
+same, so the install keeps working). Load an installed mini-app by `subject.uri`. A mini-app
+whose record is deleted, taken down or hidden stays in its readers' libraries as "Not
+available", with Uninstall; their install records are theirs.
 
 Sign-in asks for `atproto` and `repo:ing.dasl.install?action=create&action=delete`. Publishing
-asks for `repo:ing.dasl.masl` and `blob:application/octet-stream` when first used.
+asks for `repo:ing.dasl.masl` and `blob:application/octet-stream` when first used. Whether an
+account server checks that blob permission against the declared type or the type it sniffs (a
+PNG, a font) has not been tried against a real server yet: see "Left to do".
 
 ## Publishing
 
@@ -152,18 +220,23 @@ asks for `repo:ing.dasl.masl` and `blob:application/octet-stream` when first use
    handed over from the page's memory (`MemoryTileLoader`) instead of fetched from an account.
    So a mini-app that needs the network fails in the preview as it will once published. What
    differs: files are not checked against a record's CIDs, and nothing is on the author's
-   server yet. Taking the cover from the preview uses the browser's tab capture cropped to the
+   server yet. Kit's focus and scroll guards run on it as on a published one (a folder from
+   anywhere is a stranger's code), and it stops in a tab hidden for 30 seconds. Taking the cover from the preview uses the browser's tab capture cropped to the
    preview (Chromium only; the button is not shown elsewhere), because the frame is another
    origin's and cannot be read.
 4. **Publish.** Each file is sent to `/api/upload`, which passes it to the author's own server
    as `application/octet-stream` and answers with that server's blob reference; the browser
    checks that the reference names the bytes it sent (same CID and size). Three at a time,
    with progress. A file the account already has in one of its mini-apps is not sent again,
-   and after a failure "Try again" sends only what is missing. Then the record is written.
+   once its server confirms it has it (`com.atproto.sync.getBlob`: an account moved from
+   another server can miss some), and after a failure "Try again" sends only what is missing.
+   Then the record is written.
 
 **Uploads go through this app's server**, one file a request: sign-in is server-side, so the
-browser holds no token to upload with. A request is at most 10 MiB, far inside a Worker's
-100 MB body limit, and the Worker only passes the bytes on. Nothing is kept here.
+browser holds no token to upload with. A request must say its length and is at most 10 MiB; the
+Worker reads it into one buffer of that length, stops at the first byte past it, and passes
+the bytes on as they are. 300 files a minute for each account (`UPLOAD_LIMIT`, namespace
+1005). Nothing is kept here.
 
 **The record** is the one `@dasl/atile` 3.0.1 writes (`src/lib/publish/record.ts`,
 `files.ts`): `{ $type, cid, tile, createdAt }`, `tile` the manifest with each file under
@@ -189,8 +262,8 @@ GET only, any origin, no cookies, at `/xrpc/{method}`. Lexicons in `lexicons/too
 | `tools.atmo.apps.getApp`       | `uri`                              | 1 min      |
 | `tools.atmo.apps.search`       | `q`, `limit`, `cursor`, `category` | 2 min      |
 
-`limit` is 1 to 50 (25). Unknown or repeated parameters are refused. Lists answer
-`{ apps, cursor? }`, `getApp` answers `{ app }`:
+`limit` is 1 to 50 (25). Unknown or repeated parameters are refused. A `category` no listed
+mini-app has lists nothing. Lists answer `{ apps, cursor? }`, `getApp` answers `{ app }`:
 
 ```json
 {
@@ -214,11 +287,20 @@ GET only, any origin, no cookies, at `/xrpc/{method}`. Lexicons in `lexicons/too
 ```
 
 `uri` and `cid` are what an install record's `subject` takes, and what `TilePlayer` runs. The
-files are not listed. Only mini-apps by accounts without any hiding or warning label are in
-the API; an answer that is missing something because an author could not be checked is sent
-with `no-store`. Browsers keep an answer 30 seconds. 60 requests a minute for each client
-address (an IPv6 /64 counts as one), rate-limit namespace `1004`; Contrail's own generated
-methods are not exposed.
+files are not listed.
+
+**Labels.** A mini-app that a label covers (`porn`, `sexual`, `nudity`, `graphic-media`, `gore`,
+`!warn`) comes with `labels`. In a list it is a stub with `covered: true` and nothing of its own:
+`uri`, `cid`, `author`, `installs`, `createdAt`, `url`, `labels`. `getApp` gives all of it, with
+`labels`. The rule for apps that use the API: **cover such a mini-app or leave it out by your
+reader's own label settings, and never show its name, description or pictures before the reader
+chose to see it.** Hidden and taken-down mini-apps, accounts that ask for signed-in readers only,
+and anything labelled spam, a scam and the like are not in the API at all.
+
+An answer that is missing something because an author could not be checked is sent with
+`no-store`, and kept ten seconds at the edge only. Browsers keep an answer 30 seconds. 60
+requests a minute for each client address (an IPv6 /64 counts as one), rate-limit namespace
+`1004`; Contrail's own generated methods are not exposed.
 
 ## Deploying
 
@@ -242,9 +324,14 @@ pnpm build && pnpm exec wrangler deploy
   start on an empty database, and a live writer must not run during the bootstrap.
 - `apps.atmo.tools` is a custom domain on the `atmo.tools` zone (`routes` in `wrangler.jsonc`).
 - `ORIGIN` is a plain variable (`https://apps.atmo.tools`); the OAuth client id follows from it.
-- The rate limit (`API_LIMIT`, namespace `1004`) needs no resource of its own.
-- Sessions are in `atmo-apps-oauth`, which holds nothing else. Old sessions are not pruned
-  yet (see "Left to do").
+- The rate limits (`API_LIMIT`, namespace `1004`; `UPLOAD_LIMIT`, namespace `1005`) need no
+  resource of their own. Check that 1005 is free on the account first.
+- `MODERATOR_DIDS` (a variable in `wrangler.jsonc`, empty now): the account(s) whose
+  `tools.atmo.moderation.action` records take things down ("Taking something down"). Set it
+  before the backfill.
+- Sessions are in `atmo-apps-oauth`, which holds nothing else. The cron prunes sessions unused
+  for 400 days once a day, at 03:00 UTC.
+- The scheduled run needs only `CRON_SECRET` and the index: it does not go through sign-in.
 - Lexicons: the API's are in `lexicons/tools/atmo/apps/` and are not published; publish them
   under `tools.atmo.apps.*` if other apps should resolve them. `ing.dasl.masl` and
   `ing.dasl.install` are DASL's and mu's, not this app's.
@@ -253,11 +340,13 @@ pnpm build && pnpm exec wrangler deploy
 
 - Sign-in against a real account server has not been exercised: locally only the pretend
   account and the start of the real flow (the pushed authorization request) were run. Test
-  install and publish with a test account, or Snowglobe, before launch.
-- `pruneD1Sessions` is not scheduled: `contrail append-scheduled` owns the Worker's
-  `scheduled` handler and only calls `/api/cron`. Call it from there once a day.
+  install, uninstall, publish (with pictures and fonts among the files), edit, delete and
+  playing the published mini-app with a test account, or Snowglobe, before launch. In
+  particular: whether `blob:application/octet-stream` covers uploads the server sniffs as
+  images or fonts. If it does not, ask for `blob:*/*` (or the types `mime-detect` can give).
 - The legal texts are drafts (`legalReviewNeeded` in `src/lib/legal.ts`).
 - No `og.png` for pages without a picture of their own, and no sitemap.
-- Labels are Bluesky's moderation service's only. Contrail can subscribe to labelers
-  (`labels.sources`) if labels on single records, or other labelers, are wanted.
+- The reader's own label settings are not read (see "Moderation").
+- Labels are Bluesky's moderation service's and the records' own. Contrail can subscribe to
+  labelers (`labels.sources`) if other labelers are wanted.
 - No in-app moderator queue: reports are email.

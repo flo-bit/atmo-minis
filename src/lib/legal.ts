@@ -93,7 +93,7 @@ export const legalDocuments: Record<'terms' | 'privacy' | 'imprint', LegalDocume
 				id: 'authentication',
 				title: 'Signing in',
 				paragraphs: [
-					'Your account provider handles sign-in directly; we never receive your password. We store your account identifier and session tokens in a Cloudflare D1 database to keep you signed in and to do what you ask for. Temporary sign-in state is kept in Cloudflare KV for ten minutes. Signing out deletes your session.',
+					'Your account provider handles sign-in directly; we never receive your password. We store your account identifier and session tokens in a Cloudflare D1 database to keep you signed in and to do what you ask for. Temporary sign-in state is kept in Cloudflare KV for ten minutes. Signing out deletes your session, and a session not used for 400 days is deleted.',
 					'Sign-in asks for permission to create and delete install records. Permission to publish mini-app records and upload their files is asked for only when you first publish.'
 				]
 			},
@@ -126,7 +126,7 @@ export const legalDocuments: Record<'terms' | 'privacy' | 'imprint', LegalDocume
 					'Cloudflare hosts the app, the index, session storage and short-lived caches. Delivering and securing the service can involve processing request metadata such as IP addresses.',
 					'Icons, screenshots and avatars load from Bluesky’s public image CDN (cdn.bsky.app), which receives your IP address. Our server reads authors’ names, handles and moderation labels from Bluesky’s public API. Account suggestions as you type a handle come from typeahead.cove.town.',
 					'Nothing of a mini-app itself is loaded before you press Play. Then it loads from load.webtil.es and its subdomains (the public loading service for mini-apps, run by the DASL project), and its files from its author’s account provider, which is found through plc.directory or the author’s own domain. These services receive your IP address. A mini-app runs in an isolated frame and stops when you stop it or leave the page; whatever it stored in your browser is deleted then. In Firefox and Safari a mini-app can also contact servers its author chose.',
-					'The public API of this site (under /xrpc) answers anyone with the same public data and sets no cookies. Requests are counted per IP address for a minute to limit abuse.'
+					'The public API of this site (under /xrpc) answers anyone with the same public data and sets no cookies. To limit abuse, requests to it, searches and some pages are counted per IP address, and uploads per account, for a minute.'
 				]
 			},
 			{
