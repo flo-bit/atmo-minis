@@ -185,9 +185,10 @@ Ranking Trending (each ten minutes, and on any minute when it has not run for te
 after the deploy that makes its table) reads about three rows for each install record of the
 last week (Contrail's time index, and `idx_install_did_subject` for an account's earlier
 install of the same mini-app: one row, however many older installs the mini-app has), and a few
-for each mini-app installed that week: about 1,550 today, 3,050 after 5,000 accounts installed
+for each mini-app installed that week (about seven, by key): about 1,500 today (live on 4
+December: 1,032 for the installs and 427 for 61 mini-apps), 3,000 after 5,000 accounts installed
 one mini-app weeks ago and 500 of them again this week (`--old-installs 5000`; 2.56 million
-without that index), 7,600 with 2,000 more installs in the week (`--installs 2000`). It writes
+without that index), 7,550 with 2,000 more installs in the week (`--installs 2000`). It writes
 when it ran (one row), and the table (one row a ranked mini-app, 44 today) only when the order
 or a count changed. On other minutes the cron reads one row to see whether it is due. The list filtered by the rarest
 category passes over the whole index, so its cost grows with the index, by about four rows a

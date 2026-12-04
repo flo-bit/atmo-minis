@@ -77,8 +77,8 @@ export function recentInstallsSql(): string {
 /**
  * Of the mini-apps installed lately (a JSON list of addresses, bound once), those the index has
  * and shows (an install can name any address of the right shape), each with its newest copy:
- * the one lists show, which a republished mini-app's installs count for. A few rows each, by
- * the primary key and `idx_tile_dedupe`.
+ * the one lists show, which a republished mini-app's installs count for. About seven rows each,
+ * by the primary key and `idx_tile_dedupe`, however many mini-apps the index holds.
  */
 export function copiesSql(): string {
 	const tiles = recordsTableName('tile');
@@ -88,8 +88,9 @@ export function copiesSql(): string {
 				AND ${START} = json_extract(t.record, '$.tile.resources."/".src.ref."$link"')
 				AND ${visibleRecordSql('n')}
 				ORDER BY n.rkey DESC LIMIT 1) AS copy
-		FROM ${tiles} t
-		WHERE t.uri IN (SELECT value FROM json_each(?)) AND ${visibleRecordSql('t')}`;
+		-- Each address looked up by its key: as an IN list SQLite scans the table instead.
+		FROM json_each(?) j CROSS JOIN ${tiles} t ON t.uri = j.value
+		WHERE ${visibleRecordSql('t')}`;
 }
 
 /**

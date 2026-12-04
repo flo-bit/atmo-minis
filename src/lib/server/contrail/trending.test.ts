@@ -18,6 +18,7 @@ import {
 	rank,
 	rankingOverdue,
 	rankTrending,
+	copiesSql,
 	recentInstallsSql,
 	TRENDING
 } from './trending.js';
@@ -213,6 +214,13 @@ describe('what the ranking reads', () => {
 		expect(details).toContain('SEARCH records_install USING INDEX idx_install_time');
 		expect(details).toMatch(/SEARCH o USING (COVERING )?INDEX idx_install_did_subject/);
 		expect(details).not.toMatch(/SCAN (records_install|o)\b/);
+		const copies = await index.db
+			.prepare(`EXPLAIN QUERY PLAN ${copiesSql()}`)
+			.bind('[]')
+			.all<{ detail: string }>();
+		const copyPlan = copies.results.map((row) => row.detail).join('\n');
+		expect(copyPlan).toMatch(/SEARCH t USING INDEX sqlite_autoindex_records_tile_1 \(uri=\?\)/);
+		expect(copyPlan).not.toMatch(/SCAN t\b/);
 	});
 
 	it('looks up first those who installed what ranks highest', async () => {
