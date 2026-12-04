@@ -23,6 +23,10 @@ declare global {
 			/** Keeps the page out of search engines. */
 			noindex?: boolean;
 		}
+		interface PageState {
+			/** A mini-app's sheet over a list: what its page loads (`openPreview`). */
+			preview?: import('./routes/app/[did]/[rkey]/$types').PageData;
+		}
 		interface Platform {
 			env: Env;
 			ctx: ExecutionContext;

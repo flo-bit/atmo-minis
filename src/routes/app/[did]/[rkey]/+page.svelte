@@ -4,15 +4,17 @@
 	import { MediaQuery } from 'svelte/reactivity';
 	import { Button, Icon, Modal } from '@atmo-dev/kit';
 	import { TilePlayer, parseTilePointer } from '@atmo-dev/kit/tiles';
-	import { Download, Flag, Pencil, Share2, Trash2 } from '@sketchyicons/svelte';
+	import { Copy as CopyIcon, Download, Flag, Pencil, Trash2 } from '@sketchyicons/svelte';
 	import { deleteTile } from '#lib/apps.remote.js';
 	import { reauthOf, signInAgain } from '#lib/auth.js';
 	import AppIcon from '#lib/components/AppIcon.svelte';
-	import CopyUri from '#lib/components/CopyUri.svelte';
-	import InstallButton from '#lib/components/InstallButton.svelte';
+	import Copy from '#lib/components/Copy.svelte';
 	import PostButton from '#lib/components/PostButton.svelte';
 	import ReportModal from '#lib/components/ReportModal.svelte';
+	import TileActions from '#lib/components/TileActions.svelte';
+	import { isInstalled } from '#lib/installs.svelte.js';
 	import { SITE_URL, profilePath, tilePath } from '#lib/site.js';
+	import { bytesLabel } from '#lib/tile.js';
 	import { count, tileHost } from '#lib/ui.svelte.js';
 	import type { PageProps } from './$types';
 
@@ -27,7 +29,7 @@
 	// A labelled mini-app stays covered until the reader asks for it.
 	let shown = $derived.by(() => (void tile.uri, !data.warning));
 	// The count was taken with the reader's install as it was when the page loaded.
-	let installed = $derived.by(() => (void tile.uri, data.installed));
+	let installed = $derived(isInstalled(tile.uri, data.installed));
 	let installs = $derived(Math.max(0, tile.installs + Number(installed) - Number(data.installed)));
 
 	const phone = new MediaQuery('max-width: 39.999rem');
@@ -50,21 +52,6 @@
 			signingIn = false;
 		}
 	}
-	let copied = $state(false);
-
-	async function share() {
-		try {
-			if (navigator.share) await navigator.share({ title: tile.name, url: link });
-			else {
-				await navigator.clipboard.writeText(link);
-				copied = true;
-				setTimeout(() => (copied = false), 2000);
-			}
-		} catch {
-			// Dismissed.
-		}
-	}
-
 	async function remove() {
 		if (deleting) return;
 		deleting = true;
@@ -125,37 +112,10 @@
 					<Icon img={Download} size={14} />
 					{count(installs)}
 					{installs === 1 ? 'install' : 'installs'}
+					{#if tile.bytes}<span>· {bytesLabel(tile.bytes)}</span>{/if}
 				</span>
 			</div>
 		</header>
-
-		{#if tile.description}
-			<p class="-mt-2 wrap-anywhere text-base-700 dark:text-base-300">{tile.description}</p>
-		{/if}
-
-		<div class="flex flex-wrap items-center gap-2">
-			<InstallButton uri={tile.uri} {installed} onchange={(on) => (installed = on)} />
-			<Button variant="ghost" onclick={share}>
-				<Icon img={Share2} size={18} />
-				{copied ? 'Link copied' : 'Share'}
-			</Button>
-			{#if data.postable && data.viewer && !page.url.searchParams.has('published')}
-				<PostButton {tile} viewer={data.viewer} />
-			{/if}
-			{#if data.mine}
-				<Button variant="ghost" href="{tilePath(tile.did, tile.rkey)}/edit">
-					<Icon img={Pencil} size={18} /> Edit
-				</Button>
-				<Button variant="ghost" onclick={() => (confirming = true)}>
-					<Icon img={Trash2} size={18} /> Delete
-				</Button>
-			{:else}
-				<Button variant="ghost" onclick={() => (report = true)}>
-					<Icon img={Flag} size={18} /> Report
-				</Button>
-			{/if}
-			<CopyUri uri={tile.uri} />
-		</div>
 
 		{#if pointer}
 			<!-- Nothing of the mini-app is loaded until Play is pressed; its picture is the CDN's. -->
@@ -168,6 +128,27 @@
 				author={{ did: author.did, handle: author.handle, href: authorHref }}
 				chrome={phone.current ? 62 : 0}
 			/>
+		{/if}
+
+		<!-- Under the mini-app, as buttons that say what they do; what it says of itself below. -->
+		<div class="-mt-2 flex flex-wrap items-center gap-2">
+			<TileActions
+				{tile}
+				installed={data.installed}
+				viewer={data.postable && !page.url.searchParams.has('published') ? data.viewer : null}
+			/>
+			{#if data.mine}
+				<Button variant="secondary" href="{tilePath(tile.did, tile.rkey)}/edit">
+					<Icon img={Pencil} size={18} /> Edit
+				</Button>
+				<Button variant="secondary" onclick={() => (confirming = true)}>
+					<Icon img={Trash2} size={18} /> Delete
+				</Button>
+			{/if}
+		</div>
+
+		{#if tile.description}
+			<p class="wrap-anywhere text-base-700 dark:text-base-300">{tile.description}</p>
 		{/if}
 
 		{#if tile.categories.length}
@@ -201,6 +182,15 @@
 				{/each}
 			</ul>
 		{/if}
+
+		<div class="-ml-3 flex flex-wrap gap-1">
+			<Copy text={tile.uri} label="Copy at-URI" icon={CopyIcon} size="sm" variant="ghost" />
+			{#if !data.mine}
+				<Button size="sm" variant="ghost" onclick={() => (report = true)}>
+					<Icon img={Flag} size={15} /> Report
+				</Button>
+			{/if}
+		</div>
 	{/if}
 </div>
 

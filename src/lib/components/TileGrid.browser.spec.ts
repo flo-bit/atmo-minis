@@ -4,7 +4,13 @@ import { render } from 'vitest-browser-svelte';
 import type { Shown } from '../tile.js';
 
 const more = vi.hoisted(() => vi.fn());
-vi.mock('../apps.remote.js', () => ({ moreTiles: more, uncover: vi.fn(), postTile: vi.fn() }));
+vi.mock('../apps.remote.js', () => ({
+	moreTiles: more,
+	uncover: vi.fn(),
+	postTile: vi.fn(),
+	installedUris: vi.fn(async () => []),
+	setInstalled: vi.fn()
+}));
 
 import TileGrid from './TileGrid.svelte';
 
@@ -16,6 +22,7 @@ const card = (n: number): Shown => ({
 	name: `App ${n}`,
 	categories: [],
 	installs: 0,
+	bytes: 0,
 	author: { did: 'did:plc:aaaaaaaaaaaaaaaaaaaaaaaa', handle: 'someone.test' }
 });
 

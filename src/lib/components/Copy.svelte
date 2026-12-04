@@ -1,10 +1,22 @@
 <script lang="ts">
-	import { Icon, IconButton } from '@atmo-dev/kit';
-	import { Check, Copy } from '@sketchyicons/svelte';
+	import { Button, Icon, type IconNode } from '@atmo-dev/kit';
+	import { Check } from '@sketchyicons/svelte';
 
-	// A mini-app's at-URI to paste into a post or a chat, where it shows as a tile card. Kit's
-	// copy pattern: the icon and the label say "Copied" for a moment.
-	let { uri }: { uri: string } = $props();
+	// A button that copies and says so for a moment (Kit's copy pattern): a mini-app's link, or
+	// its at-URI to paste into a post or a chat, where it shows as a tile card.
+	let {
+		text,
+		label,
+		icon,
+		size,
+		variant = 'secondary'
+	}: {
+		text: string;
+		label: string;
+		icon: IconNode;
+		size?: 'sm';
+		variant?: 'secondary' | 'ghost';
+	} = $props();
 
 	let copied = $state(false);
 	let timer: ReturnType<typeof setTimeout> | undefined;
@@ -12,7 +24,7 @@
 
 	async function copy() {
 		try {
-			await navigator.clipboard.writeText(uri);
+			await navigator.clipboard.writeText(text);
 		} catch {
 			return;
 		}
@@ -22,7 +34,8 @@
 	}
 </script>
 
-<IconButton label={copied ? 'Copied' : 'Copy at-URI'} onclick={copy}>
-	<Icon img={copied ? Check : Copy} size={18} />
-</IconButton>
-<span role="status" class="sr-only">{copied ? 'at-URI copied' : ''}</span>
+<Button {size} {variant} onclick={copy}>
+	<Icon img={copied ? Check : icon} size={size ? 15 : 18} />
+	{copied ? 'Copied' : label}
+</Button>
+<span role="status" class="sr-only">{copied ? 'Copied' : ''}</span>

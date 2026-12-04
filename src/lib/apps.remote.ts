@@ -19,8 +19,8 @@ import { moreTiles as more } from './server/more.js';
 import { needsSignIn } from './server/reauth.js';
 import { viewer, viewerDid } from './server/repo.js';
 import { readerChoices } from './server/choices.js';
-import { overLimit, pageLimited } from './server/rate-limit.js';
-import { getTile, uncovered, type Shown } from './server/tiles.js';
+import { overLimit, pageLimited, readerLimited } from './server/rate-limit.js';
+import { getTile, listInstalls, uncovered, type Shown } from './server/tiles.js';
 import { CID, DID, RKEY, TILE, tileUri } from './site.js';
 
 const tile = v.pipe(
@@ -54,6 +54,17 @@ export const setInstalled = command(v.object({ uri: tile, on: v.boolean() }), as
 		if (cause instanceof NotAvailable) error(404, 'This mini-app is not available.');
 		throw cause;
 	}
+});
+
+/**
+ * The addresses of the mini-apps the signed-in account installed, for the cards of a list: lists
+ * are kept for every reader alike, so what one reader installed is asked for beside them.
+ */
+export const installedUris = query(async (): Promise<string[]> => {
+	const did = viewerDid();
+	if (!did) return [];
+	if (await readerLimited(did)) error(429, 'Too many at once. Try again in a minute.');
+	return [...new Set((await listInstalls(await index(), did)).map((install) => install.subject))];
 });
 
 /** More of a list, for "Show more". The same rules as the page it continues. */

@@ -7,12 +7,17 @@ const state = vi.hoisted(() => ({
 	page: {
 		url: new URL('https://apps.atmo.tools/'),
 		data: {} as Record<string, unknown>,
+		state: {},
 		error: null,
 		status: 200
 	}
 }));
 vi.mock('$app/state', () => ({ page: state.page }));
-vi.mock('$app/navigation', () => ({ beforeNavigate: () => {} }));
+vi.mock('$app/navigation', () => ({
+	beforeNavigate: () => {},
+	goto: async () => {},
+	preloadData: async () => ({})
+}));
 
 const { default: Layout } = await import('./+layout.svelte');
 const { createRawSnippet } = await import('svelte');

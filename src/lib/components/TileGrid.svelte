@@ -1,6 +1,8 @@
 <script lang="ts">
+	import { page } from '$app/state';
 	import { Button } from '@atmo-dev/kit';
 	import { moreTiles } from '../apps.remote.js';
+	import { loadInstalls } from '../installs.svelte.js';
 	import type { Listed, Sort } from '../server/tiles.js';
 	import TileCard from './TileCard.svelte';
 
@@ -20,6 +22,12 @@
 		category?: string;
 		empty?: string;
 	} = $props();
+
+	// Which of these the reader installed: lists are the same for everyone, so it is asked for.
+	$effect(() => {
+		const did = page.data.viewer?.did;
+		if (did) loadInstalls(did);
+	});
 
 	// What was loaded with the page, and what "Show more" added to it since. Raw: a deep proxy
 	// of `of` would never be the `list` it was made from, and nothing added would show.

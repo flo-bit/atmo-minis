@@ -17,6 +17,7 @@
 	import { House, LayoutGrid, LogIn, Plus, Search } from '@sketchyicons/svelte';
 	import { logout } from '@svelte-atproto/oauth/client';
 	import { signIn } from '#lib/auth.js';
+	import TileSheet from '#lib/components/TileSheet.svelte';
 	import { legalFooterLinks } from '#lib/legal.js';
 	import { loginPermissions } from '#lib/permissions.js';
 	import { SITE_NAME, SITE_OG_IMAGE, profilePath } from '#lib/site.js';
@@ -123,6 +124,8 @@
 	{@render children()}
 	<LegalFooter links={legalFooterLinks} class="mt-auto px-5" />
 </main>
+
+{#if page.state.preview}<TileSheet data={page.state.preview} />{/if}
 
 <LoginDialog
 	bind:open={ui.login}

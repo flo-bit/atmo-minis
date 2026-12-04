@@ -4,8 +4,9 @@
 	import { uncover } from '../apps.remote.js';
 	import { tilePath } from '../site.js';
 	import { isCovered, type Listed, type Shown } from '../tile.js';
-	import { count } from '../ui.svelte.js';
+	import { count, openPreview } from '../ui.svelte.js';
 	import AppIcon from './AppIcon.svelte';
+	import InstallButton from './InstallButton.svelte';
 
 	let { tile: given }: { tile: Listed } = $props();
 
@@ -57,36 +58,51 @@
 {/snippet}
 
 {#if tile}
-	<a
-		href={tilePath(tile.did, tile.rkey)}
-		class="group flex flex-col gap-2.5 rounded-ui focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent-700 dark:focus-visible:outline-accent-300"
-	>
-		<span
-			class="relative flex aspect-[16/10] items-center justify-center overflow-hidden rounded-ui border border-base-200 bg-base-100 dark:border-base-800 dark:bg-base-900"
+	{@const href = tilePath(tile.did, tile.rkey)}
+	<div class="flex flex-col gap-2">
+		<!-- A press looks first: the sheet, with the page one more press away. -->
+		<a
+			{href}
+			onclick={(event) => openPreview(event, href)}
+			class="group flex flex-col gap-2.5 rounded-ui focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent-700 dark:focus-visible:outline-accent-300"
 		>
-			{#if picture}
-				<img
-					bind:this={image}
-					src={picture}
-					alt=""
-					loading="lazy"
-					decoding="async"
-					class="size-full object-cover object-top transition-transform duration-200 group-hover:scale-[1.02] motion-reduce:transition-none"
-					onerror={() => (failed = tile?.screenshot)}
-				/>
-			{:else}
-				<AppIcon name={tile.name} src={tile.icon} class="size-2/5" />
-			{/if}
-		</span>
-		<span class="flex min-w-0 items-center gap-2.5">
-			{#if picture}<AppIcon name={tile.name} src={tile.icon} class="size-9" />{/if}
-			<span class="flex min-w-0 flex-1 flex-col">
-				<span class="truncate text-sm font-semibold">{tile.name}</span>
-				<span class="truncate text-xs text-base-600 dark:text-base-400">{byline}</span>
+			<span
+				class="relative flex aspect-[16/10] items-center justify-center overflow-hidden rounded-ui border border-base-200 bg-base-100 transition-colors group-hover:border-base-400 motion-reduce:transition-none dark:border-base-800 dark:bg-base-900 dark:group-hover:border-base-600"
+				style:background-color={picture ? undefined : tile.colour}
+			>
+				{#if picture}
+					<img
+						bind:this={image}
+						src={picture}
+						alt=""
+						loading="lazy"
+						decoding="async"
+						class="size-full object-cover object-top"
+						onerror={() => (failed = tile?.screenshot)}
+					/>
+				{:else}
+					<AppIcon name={tile.name} src={tile.icon} class="size-2/5" />
+				{/if}
 			</span>
+			<span class="flex min-w-0 items-center gap-2.5">
+				{#if picture}<AppIcon name={tile.name} src={tile.icon} class="size-9" />{/if}
+				<span class="flex min-w-0 flex-1 flex-col">
+					<span class="truncate text-sm font-semibold">{tile.name}</span>
+					<span class="truncate text-xs text-base-600 dark:text-base-400">{byline}</span>
+				</span>
+			</span>
+			<!-- Two lines' worth with or without, so that the cards of a row line up. -->
+			<span
+				class="line-clamp-2 min-h-8 text-xs leading-4 wrap-anywhere text-base-600 dark:text-base-400"
+			>
+				{tile.description}
+			</span>
+		</a>
+		<span class="flex items-center justify-between gap-2">
+			<InstallButton uri={tile.uri} name={tile.name} mark />
 			{@render installs(tile.installs)}
 		</span>
-	</a>
+	</div>
 {:else if isCovered(given)}
 	<div class="flex flex-col gap-2.5">
 		<div

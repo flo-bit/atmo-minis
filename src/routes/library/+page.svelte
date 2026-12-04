@@ -1,8 +1,9 @@
 <script lang="ts">
 	import { Button, Icon } from '@atmo-dev/kit';
 	import { Ban, EyeOff, X } from '@sketchyicons/svelte';
-	import { setInstalled, uncover } from '#lib/apps.remote.js';
+	import { uncover } from '#lib/apps.remote.js';
 	import AppIcon from '#lib/components/AppIcon.svelte';
+	import { setInstall } from '#lib/installs.svelte.js';
 	import { tilePath } from '#lib/site.js';
 	import { isCovered, isUnavailable, type Shown } from '#lib/tile.js';
 	import { ui } from '#lib/ui.svelte.js';
@@ -23,9 +24,7 @@
 		if (removed.includes(uri)) return;
 		problem = '';
 		removed = [...removed, uri];
-		try {
-			await setInstalled({ uri, on: false });
-		} catch {
+		if (await setInstall(uri, false)) {
 			removed = removed.filter((other) => other !== uri);
 			problem = 'Could not uninstall. Try again.';
 		}

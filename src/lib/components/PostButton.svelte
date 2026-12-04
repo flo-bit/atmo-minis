@@ -91,7 +91,7 @@
 	}
 </script>
 
-<Button {size} variant={size ? 'primary' : 'ghost'} onclick={() => (open = true)}>
+<Button {size} variant={size ? 'primary' : 'secondary'} onclick={() => (open = true)}>
 	{#if !size}<Icon img={MessageCircle} size={18} />{/if}
 	{posted ? 'Posted' : label}
 </Button>
