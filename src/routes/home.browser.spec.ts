@@ -4,7 +4,13 @@ import { render } from 'vitest-browser-svelte';
 import type { Shown } from '#lib/tile.js';
 
 const more = vi.hoisted(() => vi.fn());
-vi.mock('#lib/apps.remote.js', () => ({ moreTiles: more, uncover: vi.fn(), postTile: vi.fn() }));
+vi.mock('#lib/apps.remote.js', () => ({
+	moreTiles: more,
+	uncover: vi.fn(),
+	postTile: vi.fn(),
+	installedUris: vi.fn(async () => []),
+	setInstalled: vi.fn()
+}));
 
 import Home from './+page.svelte';
 
@@ -16,6 +22,7 @@ const card = (name: string): Shown => ({
 	name,
 	categories: [],
 	installs: 0,
+	bytes: 0,
 	author: { did: 'did:plc:aaaaaaaaaaaaaaaaaaaaaaaa', handle: 'someone.test' }
 });
 const data = (trending: Shown[]) =>
@@ -41,6 +48,32 @@ describe('Home', () => {
 		expect(more).toHaveBeenLastCalledWith(
 			expect.objectContaining({ sort: 'trending', cursor: 'c1' })
 		);
+	});
+
+	it('offers the categories, and shows one as the mini-apps picked for it alone', async () => {
+		render(Home, { data: data([card('Rising')]), params: {} } as never);
+		const chips = page.getByRole('list', { name: 'Categories' }).getByRole('link');
+		await expect.element(chips.first()).toHaveAttribute('aria-current', 'true');
+		expect(chips.all().map((chip) => chip.element().textContent?.trim())).toEqual([
+			'All',
+			'Games',
+			'Entertainment',
+			'Music and art',
+			'Tools',
+			'Learn'
+		]);
+		await expect
+			.element(page.getByRole('link', { name: 'Games' }))
+			.toHaveAttribute('href', '/?category=games');
+
+		render(Home, {
+			data: { category: 'games', picked: { tiles: [card('Picked')] } },
+			params: {}
+		} as never);
+		await expect.element(page.getByText('Picked')).toBeVisible();
+		await expect
+			.element(page.getByRole('link', { name: 'Games' }).last())
+			.toHaveAttribute('aria-current', 'true');
 	});
 
 	it('leaves Trending out while nothing was installed lately', async () => {

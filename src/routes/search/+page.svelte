@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { Button, Input } from '@atmo-dev/kit';
+	import Chips from '#lib/components/Chips.svelte';
 	import TileGrid from '#lib/components/TileGrid.svelte';
 	import type { PageProps } from './$types';
 
@@ -38,25 +39,17 @@
 	</form>
 
 	{#if chips.length}
-		<ul class="flex flex-wrap gap-2" aria-label="Categories">
-			{#each chips as name (name)}
-				{@const on = name === data.category}
-				<li>
-					<a
-						href={href(on ? '' : name)}
-						aria-current={on ? 'true' : undefined}
-						class={[
-							'inline-flex min-h-9 items-center rounded-full border px-3.5 text-sm capitalize focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-700 dark:focus-visible:outline-accent-300',
-							on
-								? 'border-accent-600 bg-accent-600 text-white dark:border-accent-400 dark:bg-accent-400 dark:text-base-950'
-								: 'border-base-300 hover:border-base-400 dark:border-base-800 dark:hover:border-base-700'
-						]}
-					>
-						{name}
-					</a>
-				</li>
-			{/each}
-		</ul>
+		<Chips
+			label="Categories"
+			items={chips.map((name) => {
+				const on = name === data.category;
+				return {
+					name: name.charAt(0).toUpperCase() + name.slice(1),
+					href: href(on ? '' : name),
+					on
+				};
+			})}
+		/>
 	{/if}
 
 	{#if data.list}
