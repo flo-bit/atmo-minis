@@ -4,7 +4,14 @@ import { render } from 'vitest-browser-svelte';
 
 const post = vi.hoisted(() => vi.fn(async () => ({ uri: 'at://x/app.bsky.feed.post/3p' })));
 const login = vi.hoisted(() => vi.fn(async () => {}));
-vi.mock('../apps.remote.js', () => ({ postTile: post, moreTiles: vi.fn(), uncover: vi.fn() }));
+// Every spec gives this module the same names: specs that run side by side share its shape.
+vi.mock('../apps.remote.js', () => ({
+	postTile: post,
+	moreTiles: vi.fn(),
+	uncover: vi.fn(),
+	installedUris: vi.fn(async () => []),
+	setInstalled: vi.fn()
+}));
 vi.mock('@svelte-atproto/oauth/client', () => ({ login }));
 
 import PostButton from './PostButton.svelte';

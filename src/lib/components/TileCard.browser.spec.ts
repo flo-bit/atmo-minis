@@ -7,18 +7,17 @@ const remote = vi.hoisted(() => ({
 	installedUris: vi.fn(async (): Promise<string[]> => []),
 	setInstalled: vi.fn(async () => ({ installed: true }))
 }));
-const nav = vi.hoisted(() => ({
-	goto: vi.fn(async () => {}),
-	preloadData: vi.fn(async (): Promise<unknown> => ({ type: 'redirect', location: '/' }))
+vi.mock('../apps.remote.js', () => ({
+	...remote,
+	uncover: vi.fn(),
+	moreTiles: vi.fn(),
+	postTile: vi.fn()
 }));
-vi.mock('../apps.remote.js', () => ({ ...remote, uncover: vi.fn(), moreTiles: vi.fn() }));
-// `$app/state` is the same stand-in: what it has besides stays.
-vi.mock('$app/navigation', async (original) => ({ ...(await original<object>()), ...nav }));
 
 import { ui } from '../ui.svelte.js';
 import { loadInstalls } from '../installs.svelte.js';
 import TileCard from './TileCard.svelte';
-import { page as app } from '$app/state';
+import { page as app, nav as navigation } from '../../test/browser/app.svelte.js';
 
 const did = 'did:plc:aaaaaaaaaaaaaaaaaaaaaaaa';
 const card = (rkey: string, more: Partial<Shown> = {}): Shown => ({
@@ -36,7 +35,13 @@ const card = (rkey: string, more: Partial<Shown> = {}): Shown => ({
 });
 const href = (rkey: string) => `/app/${did}/${rkey}`;
 
+const nav = {
+	goto: vi.fn(async () => {}),
+	preloadData: vi.fn(async (): Promise<unknown> => ({ type: 'redirect', location: '/' }))
+};
+
 beforeEach(() => {
+	Object.assign(navigation, nav);
 	app.data = {};
 	ui.login = false;
 	for (const mock of [...Object.values(remote), ...Object.values(nav)]) mock.mockClear();

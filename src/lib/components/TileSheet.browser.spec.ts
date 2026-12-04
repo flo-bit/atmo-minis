@@ -2,17 +2,16 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 
-const nav = vi.hoisted(() => ({ goto: vi.fn(async () => {}), replaceState: vi.fn() }));
 vi.mock('../apps.remote.js', () => ({
+	moreTiles: vi.fn(),
+	uncover: vi.fn(),
+	postTile: vi.fn(),
 	installedUris: vi.fn(async () => []),
-	setInstalled: vi.fn(),
-	postTile: vi.fn()
+	setInstalled: vi.fn()
 }));
-// `$app/state` is the same stand-in: what it has besides stays.
-vi.mock('$app/navigation', async (original) => ({ ...(await original<object>()), ...nav }));
 
 import TileSheet from './TileSheet.svelte';
-import { page as app } from '$app/state';
+import { page as app, nav as navigation } from '../../test/browser/app.svelte.js';
 
 const did = 'did:plc:aaaaaaaaaaaaaaaaaaaaaaaa';
 const href = `/app/${did}/3aaa`;
@@ -38,7 +37,10 @@ const data = (more: Record<string, unknown> = {}) =>
 		...more
 	}) as never;
 
+const nav = { goto: vi.fn(async () => {}) };
+
 beforeEach(() => {
+	Object.assign(navigation, nav);
 	app.data = {};
 	nav.goto.mockClear();
 });
