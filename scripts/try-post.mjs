@@ -41,13 +41,13 @@ for (const [device, viewport, deviceScaleFactor] of sizes)
 		await page.screenshot({ path: name('sign-in-permissions') });
 		await dialog.getByRole('button', { name: 'Continue to log in' }).click();
 		// Signed in, the page comes back with the button.
-		await page.getByRole('button', { name: 'Post to Bluesky' }).waitFor();
+		await page.getByRole('button', { name: 'Post', exact: true }).waitFor();
 		await page.waitForLoadState('networkidle');
 		const cookie = (await context.cookies()).find((c) => c.name === 'mock_account');
 		assert.equal(cookie?.value, 'install.publish.post');
 
 		// The composer, prefilled.
-		await page.getByRole('button', { name: 'Post to Bluesky' }).click();
+		await page.getByRole('button', { name: 'Post', exact: true }).click();
 		const composer = page;
 		await composer.getByText('This will be posted on Bluesky.').waitFor();
 		const text = await composer.locator('[contenteditable="true"]').first().innerText();
@@ -67,13 +67,13 @@ for (const [device, viewport, deviceScaleFactor] of sizes)
 			await context.clearCookies();
 			const again = await signIn(page, { posting: false });
 			await again.getByRole('button', { name: 'Continue to log in' }).click();
-			await page.getByRole('button', { name: 'Post to Bluesky' }).waitFor();
+			await page.getByRole('button', { name: 'Post', exact: true }).waitFor();
 			await page.waitForLoadState('networkidle');
 			assert.equal(
 				(await context.cookies()).find((c) => c.name === 'mock_account')?.value,
 				'install.publish'
 			);
-			await page.getByRole('button', { name: 'Post to Bluesky' }).click();
+			await page.getByRole('button', { name: 'Post', exact: true }).click();
 			await page.getByRole('button', { name: 'Sign in again' }).waitFor();
 			await page.screenshot({ path: name('post-switched-off') });
 

@@ -46,7 +46,7 @@ not wired up here.
 ```sh
 pnpm check && pnpm lint && pnpm test && pnpm build   # pnpm test runs pnpm test:browser too
 pnpm test:built                               # builds, then runs the built Worker's scheduled()
-node scripts/screenshots.mjs <dir>            # every page, phone and desktop, light and dark
+node scripts/screenshots.mjs <dir>            # every page, phone and desktop, light and dark (SIGNED_IN=1: the pretend account's)
 node scripts/try-publish.mjs <folder> <dir>   # install, library, publish, edit, delete (MOCK_ACCOUNT=1)
 node scripts/try-play.mjs                     # what loads before and after Play
 node scripts/try-post.mjs <dir>               # sign-in's permissions, posting, signing in again (MOCK_ACCOUNT=1)
@@ -59,21 +59,46 @@ pnpm dlx tsx scripts/trending-preview.ts      # Trending as the cron would rank 
 
 ## Routes
 
-| Route                                  | Shows                                                                         |
-| -------------------------------------- | ----------------------------------------------------------------------------- |
-| `/`                                    | Trending, Top (by installs) and New                                           |
-| `/app/{did}/{rkey}`                    | A mini-app: play, install, share, post, copy its at-URI, report; edit, delete |
-| `/app/{did}/{rkey}/edit`               | Changing your own mini-app                                                    |
-| `/profile/{handle or did}`             | An account's mini-apps                                                        |
-| `/search?q=&category=`                 | Search by name and description, categories as a filter                        |
-| `/library`                             | The mini-apps you installed                                                   |
-| `/new`                                 | Publishing a mini-app                                                         |
-| `/terms`, `/privacy`, `/imprint`       | Legal pages                                                                   |
-| `/xrpc/tools.atmo.apps.*`              | The public API                                                                |
-| `/api/upload`, `/api/cron`, `/oauth/*` | Uploading a file, scheduled ingestion, sign-in                                |
+| Route                                  | Shows                                                                          |
+| -------------------------------------- | ------------------------------------------------------------------------------ |
+| `/`, `/?category=`                     | Trending, Top (by installs) and New; a category picked by hand                 |
+| `/app/{did}/{rkey}`                    | A mini-app: play, install, post, copy its link or at-URI, report; edit, delete |
+| `/app/{did}/{rkey}/edit`               | Changing your own mini-app                                                     |
+| `/profile/{handle or did}`             | An account's mini-apps                                                         |
+| `/search?q=&category=`                 | Search by name and description, categories as a filter                         |
+| `/library`                             | The mini-apps you installed                                                    |
+| `/new`                                 | Publishing a mini-app                                                          |
+| `/terms`, `/privacy`, `/imprint`       | Legal pages                                                                    |
+| `/xrpc/tools.atmo.apps.*`              | The public API                                                                 |
+| `/api/upload`, `/api/cron`, `/oauth/*` | Uploading a file, scheduled ingestion, sign-in                                 |
 
 A mini-app's address names its account by DID (a handle can change hands); a handle in its
 place redirects.
+
+## Browsing
+
+The cards, the sheet and the categories follow mu's Minis tab (which was modelled on this app).
+
+- **A card** (`TileCard.svelte`): the screenshot, or the icon on the mini-app's own colour
+  (`theme_color`, else `background_color`, only a plain hex one), then name, author, two lines of
+  its description, and Install or an "Installed" mark. Uninstalling is on the sheet and the
+  page, not on a card. Lists are kept for every reader alike, so which of them a reader
+  installed is asked for beside them (`installedUris`, once a visit; `installs.svelte.ts`).
+- **A press on a card opens the mini-app's sheet** (`TileSheet.svelte`) over the list, at the
+  mini-app's own address (shallow routing: Back closes it, a reload or a new tab is the page).
+  It is made of what the page loads, shows the whole description, the download size and the
+  author, and has Open (the page, in the sheet's place in the history), Install or Uninstall,
+  Post and Copy link. A covered mini-app, or one that cannot be loaded, goes straight to its
+  page. An installed one in the library opens its page at once.
+- **Home's categories** are lists picked by hand in `src/lib/picks.json` (Games, Entertainment,
+  Music and art, Tools, Learn; started from mu's own lists), shown in the order picked, under
+  `/?category={id}`. To change one, edit the file (an entry is the mini-app's at-URI by DID; its
+  `note` is for whoever keeps the list) and deploy. A pick that is gone, hidden, labelled out of
+  lists or without an icon is left out. They are not the categories a manifest names, which the
+  search page filters by.
+- **Home's lists leave out mini-apps with no icon of their own** (Trending, Top, New and their
+  "Show more"): a first experiment does not sit beside the ones worth keeping. Search, a
+  category filter, an author's page and the public API list them all the same.
 
 ## The index
 
@@ -179,7 +204,10 @@ index through the stream with 1,624 records, before the cap runs and after:
 Home Top 84, an author 106, one mini-app 3, a library about 200. A flood costs its full
 price for at most ten minutes, until the next capping run. Trending's flood columns add 2,000
 fresh accounts installing the flood's mini-apps (`--installs 2000`): its lists do not grow with
-installs or records.
+installs or records. Home's lists pass over
+mini-apps with no icon in the database, at about the same cost (82, 85 and 85 rows for
+Trending, Top and New on a local copy of 5 December), and a picked category reads about five
+rows a pick (125 for the 25 games), by key.
 
 Ranking Trending (each ten minutes, and on any minute when it has not run for ten, as right
 after the deploy that makes its table) reads about three rows for each install record of the

@@ -58,7 +58,7 @@ const before = await count();
 let writes = 0;
 page.on('request', (r) => r.url().includes('/_app/remote/') && r.method() === 'POST' && writes++);
 await answered(() => page.getByRole('button', { name: /^Install/ }).dblclick());
-await page.getByRole('button', { name: 'Installed' }).waitFor();
+await page.getByRole('button', { name: 'Uninstall' }).waitFor();
 log(
 	'installs:',
 	before.trim(),
@@ -72,7 +72,7 @@ log(
 	'after reload:',
 	(await count()).trim(),
 	'| installed:',
-	await page.getByRole('button', { name: 'Installed' }).isVisible()
+	await page.getByRole('button', { name: 'Uninstall' }).isVisible()
 );
 await shot('app-installed-desktop-light');
 for (const path of [

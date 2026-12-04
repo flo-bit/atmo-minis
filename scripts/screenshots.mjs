@@ -12,6 +12,9 @@ mkdirSync(out, { recursive: true });
 const PAPER_ACES = '/app/did:plc:257wekqxg4hyapkq6k47igmp/3n3nbvmmxj22k';
 const pages = [
 	['home', '/'],
+	['home-category', '/?category=games'],
+	// A card pressed: the mini-app's sheet over the list.
+	['sheet', '/', 'card'],
 	['app', PAPER_ACES],
 	['author', '/profile/flo-bit.dev'],
 	['search', '/search?q=game'],
@@ -27,7 +30,9 @@ const pages = [
 const signedIn = [
 	['library-signed-in', '/library'],
 	['new-signed-in', '/new'],
-	['app-signed-in', PAPER_ACES]
+	['app-signed-in', PAPER_ACES],
+	['home-signed-in', '/'],
+	['sheet-signed-in', '/', 'card']
 ];
 const sizes = [
 	['desktop', { width: 1440, height: 900 }, 1],
@@ -41,11 +46,17 @@ for (const [device, viewport, deviceScaleFactor] of sizes)
 		if (process.env.SIGNED_IN)
 			await context.addCookies([{ name: 'mock_account', value: '1', url: base }]);
 		const page = await context.newPage();
-		for (const [name, path] of process.env.SIGNED_IN ? signedIn : pages) {
+		for (const [name, path, press] of process.env.SIGNED_IN ? signedIn : pages) {
 			if (only.length && !only.includes(name)) continue;
 			await page.goto(base + path, { waitUntil: 'networkidle' });
 			// Pictures further down load when they come into view.
-			if (device === 'desktop' && name !== 'home') {
+			if (press === 'card') {
+				await page.locator('main ul a[href^="/app/"]').first().click();
+				await page.getByRole('dialog').getByRole('link', { name: 'Open' }).waitFor();
+				await page.waitForLoadState('networkidle');
+			}
+			const whole = device === 'desktop' && !name.startsWith('home') && !press;
+			if (whole) {
 				await page.evaluate(async () => {
 					for (let y = 0; y < document.body.scrollHeight; y += 600) {
 						scrollTo(0, y);
@@ -57,7 +68,7 @@ for (const [device, viewport, deviceScaleFactor] of sizes)
 			}
 			await page.screenshot({
 				path: join(out, `${name}-${device}-${colorScheme}.png`),
-				fullPage: device === 'desktop' ? name !== 'home' : false
+				fullPage: whole
 			});
 		}
 		await context.close();
