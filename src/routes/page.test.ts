@@ -4,7 +4,8 @@ const state = vi.hoisted(() => ({
 	lists: 0,
 	libraries: 0,
 	viewer: null as string | null,
-	sorts: [] as string[]
+	sorts: [] as string[],
+	picked: [] as number[]
 }));
 vi.mock('#lib/server/contrail/runtime.js', () => ({
 	index: async () => ({ db: {}, contrail: {} })
@@ -14,6 +15,10 @@ vi.mock('#lib/server/tiles.js', () => ({
 	listTiles: async (_: unknown, { sort }: { sort: string }) => {
 		state.lists++;
 		state.sorts.push(sort);
+		return { tiles: [] };
+	},
+	listPicked: async (_: unknown, uris: string[]) => {
+		state.picked.push(uris.length);
 		return { tiles: [] };
 	},
 	library: async () => {
@@ -41,6 +46,7 @@ vi.stubGlobal('caches', {
 	}
 });
 
+const at = (search = '') => ({ fetch, url: new URL(`http://x/${search}`) }) as never;
 const status = (run: unknown) =>
 	Promise.resolve(run).then(
 		() => 200,
@@ -50,7 +56,7 @@ const BOB = 'did:plc:bbbbbbbbbbbbbbbbbbbbbbbb';
 const CAROL = 'did:plc:cccccccccccccccccccccccc';
 
 beforeEach(() => {
-	Object.assign(state, { lists: 0, libraries: 0, viewer: null, sorts: [] });
+	Object.assign(state, { lists: 0, libraries: 0, viewer: null, sorts: [], picked: [] });
 	limiter.left = Infinity;
 	limiter.keys.length = 0;
 	store.clear();
@@ -59,35 +65,50 @@ beforeEach(() => {
 describe('Home', () => {
 	it('is kept a minute for signed-in readers too, apart from what signed-out readers get', async () => {
 		state.viewer = BOB;
-		await home({ fetch } as never);
+		await home(at());
 		state.viewer = CAROL;
-		await home({ fetch } as never);
+		await home(at());
 		// Three lists, read once for both readers.
 		expect(state.lists).toBe(3);
 		state.viewer = null;
-		await home({ fetch } as never);
-		await home({ fetch } as never);
+		await home(at());
+		await home(at());
 		expect(state.lists).toBe(6);
 		expect(
 			[...store.keys()].map((url) => decodeURIComponent(url.split('/').pop()!)).sort()
-		).toEqual(['home:2', 'home:2:signed-in:no-adult']);
+		).toEqual(['home:3', 'home:3:signed-in:no-adult']);
 	});
 
 	it('reads Trending, Top and New', async () => {
-		expect(Object.keys((await home({ fetch } as never)) ?? {})).toEqual(
+		expect(Object.keys((await home(at())) ?? {})).toEqual(
 			expect.arrayContaining(['trending', 'top', 'fresh'])
 		);
 		expect(state.sorts).toEqual(['trending', 'popular', 'new']);
 	});
 
+	it('with a category, reads the mini-apps picked for it and nothing else, kept as Home is', async () => {
+		const games = (await home(at('?category=games'))) as { category?: string; picked?: unknown };
+		expect(games).toMatchObject({ category: 'games', picked: { tiles: [] } });
+		await home(at('?category=games'));
+		expect(state.picked).toHaveLength(1);
+		expect(state.picked[0]).toBeGreaterThan(0);
+		expect(state.lists).toBe(0);
+		expect([...store.keys()].map((url) => decodeURIComponent(url.split('/').pop()!))).toEqual([
+			'home:pick:games'
+		]);
+		// A word that names no category is Home as it is.
+		expect(await home(at('?category=nothing'))).toMatchObject({ category: undefined });
+		expect(state.lists).toBe(3);
+	});
+
 	it('is limited for each signed-in account; signed out, the cache answers', async () => {
 		state.viewer = BOB;
 		limiter.left = 1;
-		expect(await status(home({ fetch } as never))).toBe(200);
-		expect(await status(home({ fetch } as never))).toBe(429);
+		expect(await status(home(at()))).toBe(200);
+		expect(await status(home(at()))).toBe(429);
 		expect(limiter.keys).toEqual([`reader:${BOB}`, `reader:${BOB}`]);
 		state.viewer = null;
-		expect(await status(home({ fetch } as never))).toBe(200);
+		expect(await status(home(at()))).toBe(200);
 		expect(limiter.keys).toHaveLength(2);
 	});
 });

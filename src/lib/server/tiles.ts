@@ -99,6 +99,11 @@ export type ListOptions = {
 	search?: string;
 	category?: string;
 	/**
+	 * Only mini-apps with an icon of their own: Home's lists, where one published without stands
+	 * beside those worth keeping. A search, a category and an author's page list them all.
+	 */
+	icons?: boolean;
+	/**
 	 * The answer is for signed-in readers: accounts that ask to be shown to signed-in readers
 	 * only are listed. Kept for signed-in readers alone (Home: one cache for each set of label
 	 * settings), never for anyone signed out. Never set for the public API.
@@ -219,6 +224,9 @@ export async function listTiles(
 		);
 		where.params.push(...names);
 	}
+	// The database passes over those with no icon at all; whether one of them is a picture among
+	// the files (`tileCard`) is checked on what it found.
+	if (options.icons) where.conditions.push(`json_array_length(r.record, '$.tile.icons') > 0`);
 	// Words of one letter only: a category filter still applies; nothing else to search by.
 	const search = options.search ? searchQuery(options.search) : undefined;
 	if (options.search && !search) {
@@ -265,7 +273,7 @@ export async function listTiles(
 		for (const [index, { row, parsed }] of rows.entries()) {
 			const author = known.get(row.did);
 			const card = tileCard(parsed);
-			if (!card || !author) continue;
+			if (!card || !author || (options.icons && !card.icon)) continue;
 			if (author.state === 'unknown') incomplete = true;
 			const decision = verdict(author, extractSelfLabels(parsed.value), {
 				signedIn: options.signedIn,
@@ -341,7 +349,7 @@ export async function uncovered(
 	const action = found?.verdict.action;
 	if (!found || (action !== 'allow' && action !== 'warn')) return null;
 	// eslint-disable-next-line @typescript-eslint/no-unused-vars
-	const { screenshots, sizing, files, bytes, preview, ...card } = found.tile;
+	const { screenshots, sizing, files, preview, ...card } = found.tile;
 	return { ...card, author: authorView(found.author) };
 }
 
@@ -458,6 +466,54 @@ export async function library(
 		if (decision.action === 'allow') return [{ ...card, author: authorView(author) }];
 		return [{ uri, unavailable: true }];
 	});
+}
+
+/**
+ * Mini-apps picked by hand (`picks.ts`), in the order they were picked: those of them a list may
+ * show this reader. One that is gone, hidden, labelled out of lists, without an icon of its own,
+ * or whose author could not be checked is left out. A pick is that record, whether or not its
+ * author published the mini-app again since.
+ */
+export async function listPicked(
+	index: Index,
+	uris: readonly string[],
+	options: Pick<ListOptions, 'signedIn' | 'choices'> = {},
+	deps: Deps = {}
+): Promise<{ tiles: Listed[]; incomplete?: boolean }> {
+	if (!uris.length) return { tiles: [] };
+	const where = listed();
+	const { records } = await index.contrail.query(
+		'tile',
+		{
+			limit: 200,
+			source: {
+				conditions: [...where.conditions.slice(1), `r.uri IN (${uris.map(() => '?').join(', ')})`],
+				params: [...where.params, ...uris]
+			}
+		},
+		index.db
+	);
+	const byUri = new Map(records.map((row) => [row.uri, row]));
+	const authors = await (deps.authors ?? loadAuthors)([...new Set(records.map((row) => row.did))], {
+		fetch: deps.fetch
+	});
+	let incomplete = false;
+	const tiles = uris.flatMap((uri): Listed[] => {
+		const row = byUri.get(uri);
+		const author = row && authors.get(row.did);
+		const parsed = row && parse(row);
+		const card = parsed && tileCard(parsed);
+		if (!parsed || !card?.icon || !author) return [];
+		if (author.state === 'unknown') incomplete = true;
+		const decision = verdict(author, extractSelfLabels(parsed.value), {
+			signedIn: options.signedIn,
+			context: 'list',
+			choices: options.choices
+		});
+		if (decision.action === 'warn') return [coveredCard(card, authorView(author), decision)];
+		return decision.action === 'allow' ? [{ ...card, author: authorView(author) }] : [];
+	});
+	return { tiles, ...(incomplete ? { incomplete } : {}) };
 }
 
 export { TILE };

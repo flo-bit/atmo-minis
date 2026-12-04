@@ -19,10 +19,12 @@ import config, { createAppIndexes } from '../src/lib/contrail.config.js';
 import { capIndex } from '../src/lib/server/contrail/cap.js';
 import { rankTrending } from '../src/lib/server/contrail/trending.js';
 import type { Author } from '../src/lib/moderation.js';
+import { pickOf } from '../src/lib/picks.js';
 import {
 	getTile,
 	library,
 	listCategories,
+	listPicked,
 	listTiles,
 	type Index
 } from '../src/lib/server/tiles.js';
@@ -266,7 +268,7 @@ const used = await listCategories(index, 100);
 const rarest = used.at(-1)?.name ?? 'games';
 
 await measure('Home: Trending (12)', () =>
-	listTiles(index, { sort: 'trending', limit: 12 }, { authors })
+	listTiles(index, { sort: 'trending', limit: 12, icons: true }, { authors })
 );
 await measure('API: listTrending (50)', () =>
 	listTiles(index, { sort: 'trending', limit: 50 }, { authors })
@@ -275,9 +277,14 @@ await measure('Trending, rarest category (50)', () =>
 	listTiles(index, { sort: 'trending', limit: 50, category: rarest }, { authors })
 );
 await measure('Home: Top (12)', () =>
-	listTiles(index, { sort: 'popular', limit: 12 }, { authors })
+	listTiles(index, { sort: 'popular', limit: 12, icons: true }, { authors })
 );
-await measure('Home: New (12)', () => listTiles(index, { sort: 'new', limit: 12 }, { authors }));
+await measure('Home: New (12)', () =>
+	listTiles(index, { sort: 'new', limit: 12, icons: true }, { authors })
+);
+await measure('Home: a category (the games picked)', () =>
+	listPicked(index, pickOf('games')!.uris, {}, { authors })
+);
 await measure('API: listPopular (Top, 50)', () =>
 	listTiles(index, { sort: 'popular', limit: 50 }, { authors })
 );

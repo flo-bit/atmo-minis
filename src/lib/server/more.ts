@@ -27,5 +27,7 @@ export async function moreTiles(
 		? await usedCategory(at, input.category, deps.categories)
 		: undefined;
 	if (category === null) return { tiles: [] };
-	return listTiles(at, { ...input, category, limit: 24, signedIn, choices }, deps);
+	// Home's lists are the ones with nothing to narrow them, and they go on as they began.
+	const icons = !input.did && !input.search && !category;
+	return listTiles(at, { ...input, category, limit: 24, signedIn, choices, icons }, deps);
 }

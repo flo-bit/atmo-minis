@@ -5,6 +5,7 @@ import {
 	getTile,
 	library,
 	listCategories,
+	listPicked,
 	listTiles,
 	searchQuery,
 	uncovered,
@@ -582,5 +583,104 @@ describe('search and categories', () => {
 		expect(await find('utilities')).toEqual(['Tool']);
 		// "game" and "Games" are the same category.
 		expect((await find('games')).sort()).toEqual(['One', 'Three', 'Two']);
+	});
+});
+
+describe('Home’s lists and picks', () => {
+	const noIcon = { extra: { icons: [] } };
+	// An icon the manifest names that is no picture among the files.
+	const brokenIcon = { extra: { icons: [{ src: '/missing.png' }] } };
+
+	it('with `icons`, leave out mini-apps with no icon of their own; other lists keep them', async () => {
+		const index = await setup([
+			tile('alice', '3aaa', 'Iconed', { start: 'bafkreia', day: 1 }),
+			tile('alice', '3aab', 'Bare', { start: 'bafkreib', day: 2, ...noIcon }),
+			tile('alice', '3aac', 'Broken', { start: 'bafkreic', day: 3, ...brokenIcon }),
+			tile('alice', '3aad', 'Also iconed', { start: 'bafkreid', day: 4 })
+		]);
+		for (const sort of ['new', 'popular'] as const) {
+			const { tiles } = await listTiles(index, { sort, limit: 10, icons: true }, { authors });
+			expect(names(tiles)).toEqual(['Also iconed', 'Iconed']);
+		}
+		const all = await listTiles(index, { sort: 'new', limit: 10 }, { authors });
+		expect(names(all.tiles)).toEqual(['Also iconed', 'Broken', 'Bare', 'Iconed']);
+		// A page of them is filled past what is left out, and goes on after it.
+		const first = await listTiles(index, { sort: 'new', limit: 1, icons: true }, { authors });
+		expect(names(first.tiles)).toEqual(['Also iconed']);
+		const second = await listTiles(
+			index,
+			{ sort: 'new', limit: 1, icons: true, cursor: first.cursor },
+			{ authors }
+		);
+		expect(names(second.tiles)).toEqual(['Iconed']);
+	});
+
+	it('a card carries the mini-app’s own colour when it is a plain hex one, and its size', async () => {
+		const index = await setup([
+			tile('alice', '3aaa', 'Themed', {
+				start: 'bafkreia',
+				day: 1,
+				extra: { theme_color: ' #1F2023 ', background_color: '#ffffff' }
+			}),
+			tile('alice', '3aab', 'Background', {
+				start: 'bafkreib',
+				day: 2,
+				extra: { theme_color: 'url(https://example.com/x)', background_color: '#abc' }
+			}),
+			tile('alice', '3aac', 'Neither', {
+				start: 'bafkreic',
+				day: 3,
+				extra: { theme_color: 'red;background:url(//x)' }
+			})
+		]);
+		const { tiles } = await listTiles(index, { sort: 'new', limit: 10 }, { authors });
+		expect(tiles.map((t) => ('colour' in t ? t.colour : undefined))).toEqual([
+			undefined,
+			'#abc',
+			'#1f2023'
+		]);
+		expect(tiles.map((t) => ('bytes' in t ? t.bytes : undefined))).toEqual([300, 300, 300]);
+	});
+
+	it('picks are listed in the order picked, without what no list shows', async () => {
+		const index = await setup([
+			tile('alice', '3aaa', 'First', { start: 'bafkreia', day: 1 }),
+			tile('alice', '3aab', 'Older copy', { start: 'bafkreib', day: 2 }),
+			tile('alice', '3aac', 'Older copy', { start: 'bafkreib', day: 3 }),
+			tile('alice', '3aad', 'Bare', { start: 'bafkreid', day: 4, ...noIcon }),
+			tile('spammer', '3saa', 'Spam', { start: 'bafkreie' }),
+			tile('warned', '3waa', 'Warned', { start: 'bafkreif' }),
+			tile('lost', '3laa', 'Unchecked', { start: 'bafkreig' }),
+			tile('carol', '3caa', 'Taken down', { start: 'bafkreih' }),
+			takedown(tileAt('carol', '3caa'))
+		]);
+		const authors = authorsOf({
+			spammer: { labels: ['spam'] },
+			warned: { labels: ['!warn'] },
+			lost: 'unknown'
+		});
+		const picked = await listPicked(
+			index,
+			[
+				tileAt('warned', '3waa'),
+				tileAt('alice', '3aab'),
+				tileAt('nobody', '3zzz'),
+				tileAt('alice', '3aad'),
+				tileAt('spammer', '3saa'),
+				tileAt('lost', '3laa'),
+				tileAt('carol', '3caa'),
+				tileAt('alice', '3aaa')
+			],
+			{},
+			{ authors }
+		);
+		// A pick is that record, though its author published the mini-app again since.
+		expect(names(picked.tiles)).toEqual([
+			expect.stringMatching(/^\(covered: /),
+			'Older copy',
+			'First'
+		]);
+		expect(picked.incomplete).toBe(true);
+		expect(await listPicked(index, [], {}, { authors })).toEqual({ tiles: [] });
 	});
 });

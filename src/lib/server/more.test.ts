@@ -57,4 +57,23 @@ describe('"Show more"', () => {
 		});
 		expect(found.tiles.map((t) => ('name' in t ? t.name : ''))).toEqual(['Two', 'One']);
 	});
+
+	it('goes on as Home began: without mini-apps that have no icon, which a narrowed list keeps', async () => {
+		const index = await setup([
+			...events,
+			tile('alice', '3aac', 'Bare', { start: 'bafkreic', day: 3, extra: { icons: [] } })
+		]);
+		const at = { address: '203.0.113.7', signedIn: false };
+		const shown = async (input: { did?: string; category?: string }) =>
+			(
+				await moreTiles(index, { sort: 'new', cursor, ...input }, at, { authors, categories })
+			).tiles.map((t) => ('name' in t ? t.name : ''));
+		expect(await shown({})).toEqual(['Two', 'One']);
+		expect(await shown({ category: 'games' })).toEqual(['Bare', 'Two', 'One']);
+		expect(await shown({ did: 'did:plc:aliceaaaaaaaaaaaaaaaaaaa' })).toEqual([
+			'Bare',
+			'Two',
+			'One'
+		]);
+	});
 });

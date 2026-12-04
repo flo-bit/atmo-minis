@@ -59,6 +59,15 @@ function pictureCid(resources: Json, src: unknown): string | undefined {
 		: undefined;
 }
 
+/** The manifest's own colour (`theme_color`, else `background_color`), when it is a plain hex one. */
+function colourOf(tile: Json): string | undefined {
+	for (const value of [tile.theme_color, tile.background_color]) {
+		const colour = typeof value === 'string' ? value.trim() : '';
+		if (/^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(colour)) return colour.toLowerCase();
+	}
+	return undefined;
+}
+
 export const MAX_CATEGORIES = 8;
 /** The same category under another spelling: lists and the filter treat them as one. */
 const SAME: Record<string, string> = {
@@ -93,6 +102,10 @@ export type TileCard = {
 	icon?: string;
 	/** Through the image CDN, at most 1000px on the long side. */
 	screenshot?: string;
+	/** Its own colour, a plain hex one: what stands behind its icon where it has no screenshot. */
+	colour?: string;
+	/** What there is to download: all of its files together. */
+	bytes: number;
 	installs: number;
 	createdAt?: string;
 };
@@ -120,7 +133,6 @@ export type TileDetail = TileCard & {
 	screenshots: { url: string; label?: string }[];
 	sizing?: Sizing;
 	files: number;
-	bytes: number;
 	/** The first screenshot as a JPEG, for link previews. */
 	preview?: string;
 };
@@ -171,6 +183,7 @@ export function tileDetail(row: TileRow): TileDetail | null {
 	const shortName = line(tile.short_name, 40);
 	const description = line(tile.description, 300);
 	const sizing = sizingOf(tile.sizing);
+	const colour = colourOf(tile);
 	return {
 		uri: row.uri,
 		cid: row.cid ?? null,
@@ -182,6 +195,8 @@ export function tileDetail(row: TileRow): TileDetail | null {
 		categories,
 		...(icons[0] ? { icon: imageUrl(row.did, icons[0], 'avatar_thumbnail') } : {}),
 		...(shots[0] ? { screenshot: imageUrl(row.did, shots[0].cid, 'feed_thumbnail') } : {}),
+		...(colour ? { colour } : {}),
+		bytes,
 		installs: row.installs ?? 0,
 		...(createdAt ? { createdAt } : {}),
 		screenshots: shots.map(({ cid, label }) => ({
@@ -190,7 +205,6 @@ export function tileDetail(row: TileRow): TileDetail | null {
 		})),
 		...(sizing ? { sizing } : {}),
 		files: entries.length,
-		bytes,
 		...(shots[0] ? { preview: imageUrl(row.did, shots[0].cid, 'feed_thumbnail', 'jpeg') } : {})
 	};
 }
@@ -199,7 +213,7 @@ export function tileCard(row: TileRow): TileCard | null {
 	const detail = tileDetail(row);
 	if (!detail) return null;
 	// eslint-disable-next-line @typescript-eslint/no-unused-vars
-	const { screenshots, sizing, files, bytes, preview, ...card } = detail;
+	const { screenshots, sizing, files, preview, ...card } = detail;
 	return card;
 }
 
