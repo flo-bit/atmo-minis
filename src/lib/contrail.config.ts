@@ -8,7 +8,7 @@ const TILE_URI =
 
 /**
  * The accounts whose `tools.atmo.moderation.action` records take a mini-app or an account down
- * here, within a minute and without a deploy (README, "Taking something down"). From
+ * here, within a minute and without a deploy (docs/moderation.md). From
  * `MODERATOR_DIDS`, comma-separated; empty, nobody can.
  */
 export function moderatorDids(

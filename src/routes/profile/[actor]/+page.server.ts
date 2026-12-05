@@ -25,7 +25,7 @@ export const load: PageServerLoad = async ({ params, fetch, getClientAddress }) 
 		error(503, 'This account cannot be shown right now. Try again in a moment.');
 	if (page.action === 'hide' || author.state !== 'known') error(404, 'Not found');
 	const at = await index();
-	// Taken down here (a moderator's action, `README.md`): as if it were not there.
+	// Taken down here (a moderator's action, `docs/moderation.md`): as if it were not there.
 	if (await isAccountHidden(at.db, did)) error(404, 'Not found');
 	// A label that covers the account covers each of its mini-apps on the list; one that keeps
 	// them off lists keeps them off this one too.

@@ -15,7 +15,7 @@
 		"enabled": true,
 		"traces": { "enabled": true, "head_sampling_rate": 1 }
 	},
-	// Created on Cloudflare on 3 December 2026 (README, "Deploying"). Local development uses
+	// Created on Cloudflare on 3 December 2026 (docs/deploying.md). Local development uses
 	// local copies under .wrangler/state.
 	"d1_databases": [
 		{
@@ -36,7 +36,7 @@
 	"vars": {
 		"ORIGIN": "https://apps.atmo.tools",
 		// The accounts whose tools.atmo.moderation.action records take things down here,
-		// comma-separated (README, "Taking something down"). Empty: nobody can.
+		// comma-separated (docs/moderation.md). Empty: nobody can.
 		"MODERATOR_DIDS": ""
 	},
 	// Counted per Cloudflare location. Namespaces share counters across Workers of the account:
