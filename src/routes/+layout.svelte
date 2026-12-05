@@ -49,7 +49,9 @@
 			href: '/new',
 			active: path === '/new',
 			primary: true,
-			variant: 'primary'
+			variant: 'primary',
+			// On a phone it is on your own profile instead: the bar keeps to browsing.
+			class: 'max-sm:hidden'
 		}
 	]);
 </script>

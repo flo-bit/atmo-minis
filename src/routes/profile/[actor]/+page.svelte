@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { page } from '$app/state';
-	import { Avatar, Button } from '@atmo-dev/kit';
+	import { Avatar, Button, Icon } from '@atmo-dev/kit';
+	import { Plus } from '@sketchyicons/svelte';
 	import ReportModal from '#lib/components/ReportModal.svelte';
 	import TileGrid from '#lib/components/TileGrid.svelte';
 	import type { PageProps } from './$types';
@@ -20,7 +21,10 @@
 				<span class="truncate text-sm text-base-600 dark:text-base-400">@{profile.handle}</span>
 			{/if}
 		</div>
-		{#if !data.mine}
+		{#if data.mine}
+			<!-- The rail has it on wider screens; the phone's bar does not. -->
+			<Button href="/new" class="sm:hidden"><Icon img={Plus} size={18} /> New mini-app</Button>
+		{:else}
 			<Button variant="ghost" size="sm" onclick={() => (report = true)}>Report</Button>
 		{/if}
 	</header>
