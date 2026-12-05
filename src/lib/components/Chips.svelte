@@ -26,7 +26,7 @@
 				class={[
 					'inline-flex min-h-9 items-center rounded-full border px-3.5 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-700 dark:focus-visible:outline-accent-300',
 					item.on
-						? 'border-accent-600 bg-accent-600 text-white dark:border-accent-400 dark:bg-accent-400 dark:text-base-950'
+						? 'border-accent-700 bg-accent-700 text-white dark:border-accent-400 dark:bg-accent-400 dark:text-base-950'
 						: 'border-base-300 hover:border-base-400 dark:border-base-800 dark:hover:border-base-700'
 				]}
 			>

@@ -36,7 +36,7 @@ try {
 	await page.setContent(`<!doctype html>
 <html lang="en">
 <meta charset="utf-8" />
-<title>apps.atmo.tools</title>
+<title>atmo minis</title>
 <style>
 	@font-face {
 		font-family: Figtree;
@@ -47,17 +47,17 @@ try {
 	body { margin: 0; overflow: hidden; background: #111113; color: #fafafa; font-family: Figtree, sans-serif; }
 	svg { position: absolute; }
 	.logo { position: absolute; left: 76px; top: 100px; display: flex; align-items: center; gap: 14px; }
-	.logo svg { position: static; width: 48px; height: 48px; }
+	.logo > svg { position: static; width: 48px; height: 48px; }
 	.wordmark { font-size: 42px; font-weight: 600; letter-spacing: -1.05px; line-height: 1; }
 	.wordmark span { color: #a1a1aa; }
 	h1 { position: absolute; left: 76px; top: 255px; margin: 0; font-size: 70px; line-height: 1.06; font-weight: 600; letter-spacing: -1.75px; }
 	.near { left: 700px; top: 175px; width: 390px; color: #fafafa; }
 	.far { left: 640px; top: 48px; width: 140px; color: #52525c; transform: rotate(-8deg); }
-	.accent { left: 985px; top: 60px; width: 140px; color: #51a2ff; transform: rotate(10deg); }
+	.accent { left: 985px; top: 60px; width: 140px; color: #ff8904; transform: rotate(10deg); }
 </style>
 <div class="logo">
 	${mark}
-	<div class="wordmark">apps<span>.atmo.tools</span></div>
+	<div class="wordmark">atmo <span>minis</span></div>
 </div>
 <h1>Mini-apps for<br />the Atmosphere.</h1>
 ${grid('far', 0.9)}

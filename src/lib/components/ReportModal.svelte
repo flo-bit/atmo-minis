@@ -47,7 +47,7 @@
 			<select
 				id="{id}-reason"
 				bind:value={reason}
-				class="w-full rounded-ui border border-base-300 bg-base-50 px-3 py-2 text-sm text-base-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-600 dark:border-base-700 dark:bg-base-900 dark:text-base-50"
+				class="w-full rounded-ui border border-base-300 bg-base-50 px-3 py-2 text-sm text-base-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-700 dark:border-base-700 dark:bg-base-900 dark:text-base-50 dark:focus-visible:outline-accent-300"
 			>
 				{#each reasons as option (option)}
 					<option value={option}>{option}</option>
