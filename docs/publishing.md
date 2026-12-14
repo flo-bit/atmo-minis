@@ -46,8 +46,8 @@ account.
    name, description, category, icon, cover picture, size. Without an icon, one is made from
    the name's first letter. A cover can be a picture among the files, an upload, or taken from
    the running preview.
-3. **A preview** that runs the folder in the real runtime: Kit's loading server
-   (`load.webtil.es`), its throwaway origin, service worker and content policy, with the files
+3. **A preview** that runs the folder in the real runtime: our loading server
+   (`load.atmotiles.party`), its throwaway origin, service worker and content policy, with the files
    handed over from the page's memory (`MemoryTileLoader`) instead of fetched from an account.
    So a mini-app that needs the network fails in the preview as it will once published. What
    differs: files are not checked against a record's CIDs, and nothing is on the author's

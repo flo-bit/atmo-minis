@@ -8,8 +8,8 @@ export const DEV_PORT = 5610;
 export const TILE = 'ing.dasl.masl';
 export const INSTALL = 'ing.dasl.install';
 
-/** The loading server every mini-app runs on: DASL's public one, Kit's default. */
-export const LOAD_DOMAIN = 'load.webtil.es';
+/** Dedicated Web Tiles dock for playback and publishing previews. */
+export const LOAD_DOMAIN = 'load.atmotiles.party';
 
 /** What the loader takes (`DEFAULT_LIMITS` in @dasl/tile-loader): more would never run. */
 export const MAX_FILE_BYTES = 10 * 1024 * 1024;

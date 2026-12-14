@@ -48,7 +48,7 @@ describe('every response', () => {
 		expect(res.headers.get('x-content-type-options')).toBe('nosniff');
 		const csp = res.headers.get('content-security-policy') ?? '';
 		expect(csp).toContain("img-src 'self' https://cdn.bsky.app data: blob:");
-		expect(csp).toContain('frame-src https://*.webtil.es');
+		expect(csp).toContain('frame-src https://load.atmotiles.party;');
 		expect(csp).toContain("frame-ancestors 'none'");
 	});
 

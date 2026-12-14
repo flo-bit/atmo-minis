@@ -104,4 +104,4 @@ Nothing of a mini-app is fetched before Play except its pictures through Bluesky
 It runs in Kit's `TilePlayer` (the loading server's throwaway origin and sandbox), one at a
 time, and stops when the app navigates. Names and descriptions are plain text, cut to length;
 SVG pictures are never used. Pages send a Content-Security-Policy: pictures only from the page
-and the image CDN, frames only from `*.webtil.es`.
+and the image CDN, frames only from the dock at `https://load.atmotiles.party`.
