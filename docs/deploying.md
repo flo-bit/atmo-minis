@@ -16,9 +16,10 @@ openssl rand -hex 32 | pnpm exec wrangler secret put CRON_SECRET
 
  before the first deploy; with a moderator, its DID as in wrangler.jsonc (see docs/moderation.md, "Taking something down")
 MODERATOR_DIDS= pnpm exec contrail backfill --config src/lib/contrail.config.ts --alluvium --remote
-pnpm build && pnpm exec wrangler deploy
+VITE_PUBLIC_MINI_READS=1 pnpm build && pnpm exec wrangler deploy
 ```
 
+- Public reads are a build-time option, not a Worker binding. Set `VITE_PUBLIC_MINI_READS=0` when rebuilding to disable connected playback and publishing. Existing records stay on their publishers’ PDSs.
 - Backfill the remote index before the Worker and its cron first run: the cron refuses to
   start on an empty database, and a live writer must not run during the bootstrap.
 - `apps.atmo.tools` is a custom domain on the `atmo.tools` zone (`routes` in `wrangler.jsonc`).

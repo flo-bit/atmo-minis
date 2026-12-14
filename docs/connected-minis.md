@@ -2,7 +2,7 @@
 
 [Lately](../examples/lately) is a two-file dashboard. It shows the publisher’s Bluesky profile and recent text posts, a Grain photograph and titles from Standard.site. The files contain no account, tokens, sample content or remote assets. The same folder can describe a different person when published from a different repository.
 
-This is an **opt-in experiment**, not a live rollout. Start the development host with `VITE_PUBLIC_MINI_READS=1` (see [folder preview](field-preview.md)). A declaration is not a grant. Other hosts, including hosts without the experiment, may not support it.
+Public reads are **experimental**. Try a folder on [Atmo Minis](https://apps.atmo.tools/new) or start the development host with `VITE_PUBLIC_MINI_READS=1` (see [folder preview](field-preview.md)). A declaration is not a grant. Other hosts, including hosts without the experiment, may not support it.
 
 ## Start with one record
 
