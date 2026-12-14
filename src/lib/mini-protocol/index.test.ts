@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { fileCid, manifestCid } from '../publish/record.js';
-import { attachPublicReads } from './index.js';
+import { attachPreviewReads, attachPublicReads } from './index.js';
 
 const repo = 'did:plc:aaaaaaaaaaaaaaaaaaaaaaaa';
 const web = 'did:web:author.example.org';
@@ -32,7 +32,7 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
-function run(scopes?: string[], publisher?: string) {
+function run(scopes?: string[], publisher?: string, attach = attachPublicReads) {
 	const controller = new AbortController();
 	const sendProtocol = vi.fn();
 	const tile = Object.assign(new EventTarget(), {
@@ -43,7 +43,7 @@ function run(scopes?: string[], publisher?: string) {
 		},
 		sendProtocol
 	});
-	attachPublicReads(tile, controller.signal, publisher);
+	attach(tile, controller.signal, publisher);
 	const emit = (kind: string, payload?: unknown, protocol = 'atproto') =>
 		tile.dispatchEvent(Object.assign(new Event('protocol'), { protocol, kind, payload }));
 	const request = (id: string, op: string, args: unknown) => emit('request', { id, op, args });
@@ -53,11 +53,31 @@ function run(scopes?: string[], publisher?: string) {
 	return { controller, emit, request, replies, answer, sendProtocol };
 }
 
+it('uses the signed-in DID for both preview roles only, without giving extra permissions', async () => {
+	const preview = run([author], repo, attachPreviewReads);
+	preview.emit('ready');
+	const context = preview.replies()[0];
+	expect(context.author.did).toBe(repo);
+	expect(context.visitor.did).toBe(repo);
+	expect(context.scopes).toEqual([]);
+	expect(context.describe.scopes[author]).toBe('ready');
+	preview.request('a1', 'getRecord', args);
+	expect((await preview.answer('a1')).result).toBe('not-declared');
+	expect(network).not.toHaveBeenCalled();
+	const playback = run([author], repo);
+	playback.emit('ready');
+	expect(playback.replies()[0]).not.toHaveProperty('visitor');
+});
+
 it('leaves legacy runs alone and never invents a folder author or visitor', () => {
 	const legacy = run();
 	legacy.emit('ready');
 	expect(legacy.replies()).toEqual([]);
-	const { emit, request, replies, sendProtocol } = run([literal, author]);
+	const { emit, request, replies, sendProtocol } = run(
+		[literal, author],
+		undefined,
+		attachPreviewReads
+	);
 	emit('records-ready');
 	emit('ready', {}, 'data');
 	expect(replies()).toEqual([]);

@@ -29,10 +29,12 @@
 		name,
 		sizing,
 		protocols,
+		viewerDid,
 		running = $bindable(false)
 	}: {
 		files: PreviewFile[];
 		protocols?: Protocols;
+		viewerDid?: string;
 		name: string;
 		sizing?: Sizing;
 		running?: boolean;
@@ -40,12 +42,14 @@
 
 	let reads = $derived(publicReadsEnabled ? protocols?.atproto : undefined);
 	let disclosure = $derived.by(() => {
-		if (!reads?.scopes.length) return 'Runs your folder as it will run once published.';
+		if (!reads) return 'Runs your folder as it will run once published.';
 		const repos = reads.scopes.map((scope) => readScope(scope)?.repo);
 		return [
 			repos.some((repo) => repo?.startsWith('did:')) &&
 				'Run can load public data from accounts named in the folder.',
-			repos.includes('author') && 'The publisher’s public data is available only after publication.'
+			viewerDid
+				? 'This preview sees your public account ID as both publisher and viewer.'
+				: repos.includes('author') && 'Sign in to preview with your public data.'
 		]
 			.filter(Boolean)
 			.join(' ');
@@ -108,8 +112,7 @@
 				events.abort();
 				void tile.close();
 			};
-			// Folders have no publisher. Never substitute the signed-in account.
-			bridge?.attachPublicReads(tile, events.signal);
+			bridge?.attachPreviewReads(tile, events.signal, viewerDid);
 			const most = Math.max(240, Math.round(window.innerHeight * 0.8));
 			const frame = tile.renderContent(Math.min(sizing?.height ?? 480, most), {
 				refuse: core.REFUSABLE

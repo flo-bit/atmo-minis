@@ -38,6 +38,7 @@
 	import { MAX_FILE_BYTES, imageUrl, tilePath } from '../site.js';
 	import { bytesLabel, category as cleanCategory } from '../tile.js';
 	import AppIcon from './AppIcon.svelte';
+	import { page } from '$app/state';
 	import Preview from './Preview.svelte';
 
 	let {
@@ -669,23 +670,26 @@
 
 		{#if !reading && !dropProblem && selection && sources && !selection.problems.length}
 			<div class="lg:sticky lg:top-6">
-				<Preview
-					{protocols}
-					bind:this={preview}
-					bind:running={previewRunning}
-					name={name || 'Preview'}
-					sizing={{
-						width: pixels(sizing.width),
-						height: pixels(sizing.height),
-						minWidth: pixels(sizing.minWidth),
-						minHeight: pixels(sizing.minHeight)
-					}}
-					files={entries.flatMap((entry) =>
-						entry.read
-							? [{ resource: entry.resource, contentType: entry.contentType, read: entry.read }]
-							: []
-					)}
-				/>
+				{#key page.data.viewer?.did}
+					<Preview
+						viewerDid={page.data.viewer?.did}
+						{protocols}
+						bind:this={preview}
+						bind:running={previewRunning}
+						name={name || 'Preview'}
+						sizing={{
+							width: pixels(sizing.width),
+							height: pixels(sizing.height),
+							minWidth: pixels(sizing.minWidth),
+							minHeight: pixels(sizing.minHeight)
+						}}
+						files={entries.flatMap((entry) =>
+							entry.read
+								? [{ resource: entry.resource, contentType: entry.contentType, read: entry.read }]
+								: []
+						)}
+					/>
+				{/key}
 			</div>
 		{/if}
 	</div>

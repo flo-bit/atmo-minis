@@ -10,11 +10,13 @@ const fileCid = async (bytes) => toString(await create(CODEC_RAW, bytes));
 const manifestCid = async (record) => toString(await create(CODEC_DCBOR, encode(record)));
 
 const live = process.argv.includes('--live');
-const lately = process.argv.includes('--lately');
-if (lately && !live) throw Error('Use --lately with --live');
+const signedIn = process.argv.includes('--signed-in');
+if (signedIn && live) throw Error('The local mock account requires fixture data');
+const lately = signedIn || process.argv.includes('--lately');
+if (lately && !live && !signedIn) throw Error('Use --lately with --live or --signed-in');
 let folder;
 const path = '/.well-known/web-tiles/atproto.js';
-const repo = 'did:plc:257wekqxg4hyapkq6k47igmp';
+const repo = signedIn ? 'did:plc:mockmockmockmockmockmock' : 'did:plc:257wekqxg4hyapkq6k47igmp';
 const browser = await chromium.launch({
 	chromiumSandbox: true,
 	args: [
@@ -79,14 +81,26 @@ try {
 		await page.route('https://npmx.social/**', (route) => {
 			const method = new URL(route.request().url()).pathname.split('.').pop();
 			if (method === 'getBlob') return route.fulfill({ body: bytes, contentType: 'image/jpeg' });
-			return route.fulfill({ json: method === 'getRecord' ? profile : { records: [post] } });
+			const collection = new URL(route.request().url()).searchParams.get('collection');
+			return route.fulfill({
+				json:
+					method === 'getRecord'
+						? profile
+						: { records: collection === post.value.$type ? [post] : [] }
+			});
 		});
 	}
+	if (signedIn)
+		await page
+			.context()
+			.addCookies([
+				{ name: 'mock_account', value: 'install.publish', url: 'http://127.0.0.1:5610' }
+			]);
 	const response = await page.goto('http://127.0.0.1:5610/new');
 	await page.waitForLoadState('networkidle');
 	if (!response.ok() || !(await page.locator('[webkitdirectory]').count()))
 		throw Error((await page.locator('body').innerText()).slice(0, 700));
-	if (lately) {
+	if (lately && !signedIn) {
 		folder = await mkdtemp(resolve(tmpdir(), 'minis-lately-'));
 		await cp(resolve('examples/lately'), folder, { recursive: true });
 		const manifest = resolve(folder, 'manifest.json');
@@ -95,12 +109,14 @@ try {
 			(await readFile(manifest, 'utf8')).replaceAll('repos=author', `repos=${repo}`)
 		);
 	}
-	await page.locator('[webkitdirectory]').setInputFiles(folder ?? resolve('examples/field-card'));
+	await page
+		.locator('[webkitdirectory]')
+		.setInputFiles(folder ?? resolve(signedIn ? 'examples/lately' : 'examples/field-card'));
 	const button = (name) => page.getByRole('button', { name, exact: true });
 	await button('Run').waitFor();
 	assert.equal(reads.length, 0);
 	assert.equal(modules.length, 0);
-	assert.equal(await button('Publish').count(), 0);
+	if (!signedIn) assert.equal(await button('Publish').count(), 0);
 	await button('Run').click();
 	await page.getByText('Running', { exact: true }).or(page.getByRole('alert')).first().waitFor();
 	const frame = page
@@ -139,16 +155,16 @@ try {
 		const context = await new Promise((resolve) => api.addContextHandler(resolve));
 		const denied = await api.getRecord({
 			repo: 'author',
-			collection: 'app.bsky.actor.profile',
+			collection: 'org.example.undeclared',
 			rkey: 'self'
 		});
 		return { context, denied };
 	}, path);
-	assert.equal(proof.context.author, undefined);
-	assert.equal(proof.context.visitor, undefined);
+	assert.equal(proof.context.author?.did, signedIn ? repo : undefined);
+	assert.equal(proof.context.visitor?.did, signedIn ? repo : undefined);
 	assert.deepEqual(proof.context.scopes, []);
-	assert.equal(proof.context.params.repo, repo);
-	assert.equal(proof.denied.result, 'not-offered');
+	assert.equal(proof.context.params.repo, signedIn ? undefined : repo);
+	assert.equal(proof.denied.result, signedIn ? 'not-declared' : 'not-offered');
 	assert(reads.some((r) => new URL(r.url()).hostname === 'plc.directory'));
 	if (!lately)
 		assert.equal(reads.filter((r) => new URL(r.url()).hostname === 'npmx.social').length, 4);

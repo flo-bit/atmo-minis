@@ -53,7 +53,7 @@ account.
    Files are not checked against a record's CIDs, and nothing is on the author's server yet.
    With `VITE_PUBLIC_MINI_READS=1` at development or build time, the host can fetch declared
    public records and cited images after **Run** or **Play**, without using the visitor's account.
-   A folder has no publisher, so only explicit DIDs work in [preview](field-preview.md).
+   A signed-in [preview](field-preview.md) uses your public DID as publisher and viewer. Signed-out previews can read only explicit DIDs.
    Published playback can also bind `author` to the verified publisher. This does not grant
    the mini-app general network access. Kit's focus and scroll guards run on it as on a published one (a folder from
    anywhere is a stranger's code), and it stops in a tab hidden for 30 seconds. Taking the cover from the preview uses the browser's tab capture cropped to the

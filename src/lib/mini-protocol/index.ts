@@ -5,12 +5,19 @@ import { checkedProtocols, readScope } from '../publish/protocols.js';
 import { object, parseRead } from './request.js';
 import { publicTransport } from './transport.js';
 
-/** Bind only to this run. The caller supplies the pinned MASL publisher, never a folder's metadata. */
-export function attachPublicReads(
-	tile: Pick<Tile, 'manifest' | 'addEventListener' | 'sendProtocol'>,
-	signal: AbortSignal,
-	authorDid?: string
-): void {
+type ReadTile = Pick<Tile, 'manifest' | 'addEventListener' | 'sendProtocol'>;
+
+/** Published playback never receives the viewer's identity. */
+export function attachPublicReads(tile: ReadTile, signal: AbortSignal, authorDid?: string) {
+	attach(tile, signal, authorDid);
+}
+
+/** Only local folder previews simulate both roles with the current account. */
+export function attachPreviewReads(tile: ReadTile, signal: AbortSignal, viewerDid?: string) {
+	attach(tile, signal, viewerDid, true);
+}
+
+function attach(tile: ReadTile, signal: AbortSignal, authorDid?: string, preview = false): void {
 	if (signal.aborted) return;
 	const entry = checkedProtocols((tile.manifest as { protocols?: unknown }).protocols)?.atproto;
 	if (!entry) return;
@@ -22,8 +29,10 @@ export function attachPublicReads(
 		const did = repo === 'author' ? author : repo;
 		return { scope, collection, rkey, did: did && didDocumentUrl(did) ? did : undefined };
 	});
+	const identity = author && { did: author, handle: 'handle.invalid' };
 	const context = {
-		...(author && { author: { did: author, handle: 'handle.invalid' } }),
+		...(identity && { author: identity }),
+		...(preview && identity && { visitor: identity }),
 		scopes: [],
 		spaces: {},
 		params: literals.size === 1 ? { repo: [...literals][0] } : {},

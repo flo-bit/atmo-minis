@@ -148,9 +148,9 @@
 					api.addContextHandler(resolve);
 					api.listen();
 				});
-				const repo = author?.did || params?.repo;
+				const repo = params?.repo || author?.did;
 				if (!repo) {
-					status.textContent = 'No publisher yet. To preview, set a public DID in manifest.json.';
+					status.textContent = 'Sign in to preview Lately with your public data.';
 					return;
 				}
 				async function list(collection, limit) {

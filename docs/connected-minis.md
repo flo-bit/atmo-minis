@@ -38,7 +38,7 @@ Put these two files at the root of a folder. No bundler or client dependency is 
 				api.addContextHandler(resolve);
 				api.listen();
 			});
-			const repo = context.author?.did || context.params?.repo;
+			const repo = context.params?.repo || context.author?.did;
 			if (repo) {
 				const reply = await api.getRecord({
 					repo,
@@ -57,9 +57,9 @@ Put these two files at the root of a folder. No bundler or client dependency is 
 </html>
 ```
 
-**For a folder**, replace `repos=author` in the manifest with `repos=` followed by a real public repository DID. Use the same DID in every scope. The folder has no author; the host supplies `params.repo` for a single literal DID. Neither the file picker nor the signed-in account supplies a publisher. See [the local walkthrough](field-preview.md).
+**For a folder**, sign in and press Run. The preview uses your public DID for both `context.author.did` and `context.visitor.did` without changing the manifest or granting account access. Signed-out previews have neither identity and can still use literal DIDs. For a single literal DID the host supplies `params.repo`. See [the walkthrough](field-preview.md).
 
-**For a publisher dashboard**, restore `repos=author` everywhere before [publishing](publishing.md). On Play, `context.author.did` identifies the repository publishing the tile, not the visitor, installer or page embedding it. A literal DID stays fixed and is public in the manifest. For an intentionally fixed-subject published mini, request that exact DID rather than preferring the publisher in the sample above. Changing scopes changes the manifest CID.
+**For a publisher dashboard**, keep `repos=author` everywhere before [publishing](publishing.md). On Play, `context.author.did` identifies the repository publishing the tile, not the visitor, installer or page embedding it. A literal DID stays fixed and is public in the manifest. The sample prefers a single explicit DID over the publisher. Changing scopes changes the manifest CID.
 
 ## Add a collection or image
 
@@ -91,6 +91,6 @@ if (cid) {
 ## Boundaries
 
 - Use the reserved module above, supplied by the tile loader. Register the handler before `listen()`. Do not bundle a substitute or call the network directly. Reads start in the running tile after **Run** or **Play**, not while browsing, choosing files or inspecting the manifest.
-- Public repository reads only. No wildcard repositories, `repos=self`, visitor identity, sign-in flow, private spaces, writes, arbitrary XRPC or arbitrary blob downloads. A publisher’s permission to publish the tile is separate from the tile’s runtime access.
+- Public repository reads only. No wildcard repositories, `repos=self`, visitor identity during published playback, sign-in flow, private spaces, writes, arbitrary XRPC or arbitrary blob downloads. A publisher’s permission to publish the tile is separate from the tile’s runtime access.
 - Treat every response as optional. Check `result === 'ready'` before using `value`. Expect limits on requests, page sizes, response bytes, time and image formats. Keep a useful static fallback if the module or context never arrives. Do not retry indefinitely.
 - Public data is not trusted HTML or a moderated feed. Render text with `textContent`, not `innerHTML`. Don’t load URLs found in records. The browser may contact the loading service and public repository infrastructure; anonymous reads are not private or offline. Stopping the tile ends the session.
