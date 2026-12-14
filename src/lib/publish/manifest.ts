@@ -1,9 +1,11 @@
+import { checkedProtocols, PublishError, type Protocols } from './protocols.js';
 import { resourceKey } from './files.js';
 
 // What a `manifest.json` (atile's, or a web app manifest) in the folder says, for filling in
 // the form. Only what names a file that is really there is kept.
 
 export type Prefill = {
+	protocols?: Protocols;
 	name?: string;
 	short_name?: string;
 	description?: string;
@@ -29,14 +31,16 @@ const area = (sizes?: string) => {
 	return match ? Number(match[1]) * Number(match[2]) : 0;
 };
 
-export function parseManifest(json: string, resources: ReadonlySet<string>): Prefill {
+export function parseManifest(json: string | undefined, resources: ReadonlySet<string>): Prefill {
+	if (json === undefined) return {}; // No file is different from an empty or broken one.
 	let manifest: Record<string, unknown>;
 	try {
 		manifest = JSON.parse(json);
 	} catch {
-		return {};
+		throw new PublishError('Invalid JSON in the manifest. Fix it and choose the folder again.');
 	}
-	if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) return {};
+	if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest))
+		throw new PublishError('The manifest must be a JSON object.');
 
 	/** The file a `src` names: as a key already (`/icons/a.png`), or as a path in the folder. */
 	const fileOf = (src: unknown) => {
@@ -85,7 +89,9 @@ export function parseManifest(json: string, resources: ReadonlySet<string>): Pre
 			? value.trim()
 			: undefined;
 
+	const protocols = checkedProtocols(manifest.protocols);
 	return {
+		...(protocols && { protocols }),
 		name: text(manifest.name, 100),
 		short_name: text(manifest.short_name, 40),
 		description: text(manifest.description, 300),

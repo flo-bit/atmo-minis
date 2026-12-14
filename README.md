@@ -10,4 +10,6 @@ pnpm install && cp .env.example .env && pnpm atproto:setup && pnpm backfill && p
 
 Then open http://127.0.0.1:5610. More in [`docs/`](docs): [development](docs/development.md), [browsing](docs/browsing.md), [the index](docs/index.md), [moderation](docs/moderation.md), [publishing](docs/publishing.md), [API](docs/api.md), [deploying](docs/deploying.md).
 
+[Build a connected mini](docs/connected-minis.md) or [preview Lately](docs/field-preview.md), a personal dashboard for Bluesky, Grain and Standard.site. Public reads are experimental and opt-in (`VITE_PUBLIC_MINI_READS=1`); folder preview needs no sign-in or publishing.
+
 [MIT](LICENSE)

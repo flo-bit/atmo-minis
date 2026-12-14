@@ -1,0 +1,13 @@
+{
+	"name": "Field card",
+	"sizing": { "width": 440, "height": 580 },
+	"protocols": {
+		"atproto": {
+			"signIn": "optional",
+			"scopes": [
+				"repo:app.bsky.actor.profile?action=read&repos=did:plc:257wekqxg4hyapkq6k47igmp&rkey=self",
+				"repo:app.bsky.feed.post?action=read&repos=did:plc:257wekqxg4hyapkq6k47igmp"
+			]
+		}
+	}
+}

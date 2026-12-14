@@ -12,6 +12,8 @@
 	import { tileProblem, tileSupport } from '@atmo-dev/kit/tiles-data';
 	import { Play, Square } from '@sketchyicons/svelte';
 	import type { TileMothership } from '@dasl/tile-loader';
+	import { readScope, type Protocols } from '../publish/protocols.js';
+	import { publicReadsEnabled } from '../public-reads.js';
 	import { guardPreview } from '../publish/guards.js';
 	import { LOAD_DOMAIN } from '../site.js';
 	import type { Sizing } from '../tile.js';
@@ -26,9 +28,28 @@
 		files,
 		name,
 		sizing,
+		protocols,
 		running = $bindable(false)
-	}: { files: PreviewFile[]; name: string; sizing?: Sizing; running?: boolean } = $props();
+	}: {
+		files: PreviewFile[];
+		protocols?: Protocols;
+		name: string;
+		sizing?: Sizing;
+		running?: boolean;
+	} = $props();
 
+	let reads = $derived(publicReadsEnabled ? protocols?.atproto : undefined);
+	let disclosure = $derived.by(() => {
+		if (!reads?.scopes.length) return 'Runs your folder as it will run once published.';
+		const repos = reads.scopes.map((scope) => readScope(scope)?.repo);
+		return [
+			repos.some((repo) => repo?.startsWith('did:')) &&
+				'Run can load public data from accounts named in the folder.',
+			repos.includes('author') && 'The publisher’s public data is available only after publication.'
+		]
+			.filter(Boolean)
+			.join(' ');
+	});
 	let box = $state<HTMLDivElement>();
 	let prompts = $state<HTMLDivElement>();
 	let phase = $state<'idle' | 'loading' | 'running'>('idle');
@@ -53,12 +74,13 @@
 		phase = 'loading';
 		if (!tileSupport().supported) return stop(tileProblem('unsupported'));
 		try {
-			const [core, memory, size, link, guard] = await Promise.all([
+			const [core, memory, size, link, guard, bridge] = await Promise.all([
 				import('@dasl/tile-loader'),
 				import('@dasl/tile-loader/memory'),
 				import('@dasl/tile-loader/size'),
 				import('@dasl/tile-loader/link'),
-				import('@dasl/tile-loader/guard')
+				import('@dasl/tile-loader/guard'),
+				reads ? import('../mini-protocol/index.js') : undefined
 			]);
 			const resources: Record<string, { src: Uint8Array; 'content-type': string }> = {};
 			for (const file of files)
@@ -69,13 +91,25 @@
 				mothership.init();
 			}
 			const loader = new memory.MemoryTileLoader();
-			loader.addTile('preview', { name, ...(sizing ? { sizing } : {}), resources });
+			loader.addTile('preview', {
+				name,
+				...(protocols && { protocols }),
+				...(sizing ? { sizing } : {}),
+				resources
+			});
 			mothership.addLoader(loader);
 			const tile = await mothership.loadTile('memory://preview').finally(() => {
 				mothership?.removeLoader(loader);
 			});
 			if (!tile) throw new Error('No preview');
-			if (mine !== attempt || !box) return;
+			if (mine !== attempt || !box) return void tile.close();
+			const events = new AbortController();
+			end = () => {
+				events.abort();
+				void tile.close();
+			};
+			// Folders have no publisher. Never substitute the signed-in account.
+			bridge?.attachPublicReads(tile, events.signal);
 			const most = Math.max(240, Math.round(window.innerHeight * 0.8));
 			const frame = tile.renderContent(Math.min(sizing?.height ?? 480, most), {
 				refuse: core.REFUSABLE
@@ -95,7 +129,6 @@
 				name,
 				onHidden: () => mine === attempt && stop()
 			});
-			const events = new AbortController();
 			tile.addEventListener('load', () => mine === attempt && (phase = 'running'), events);
 			tile.addEventListener(
 				'error',
@@ -106,8 +139,12 @@
 						stage?: string;
 					};
 					// Chromium sometimes refuses a worker once right after another was closed.
-					if (!again && (reason === 'worker' || reason === 'frame'))
+					if (!again && (reason === 'worker' || reason === 'frame')) {
+						end?.();
+						end = undefined;
+						phase = 'loading';
 						return void setTimeout(() => mine === attempt && start(true), 1500);
+					}
 					stop(tileProblem(error ? error.code : reason, stage));
 				},
 				events
@@ -202,12 +239,10 @@
 		style:min-height={phase === 'loading' ? '160px' : undefined}
 	></div>
 	{#if phase === 'idle'}
-		<p
-			class="px-3 py-3 text-sm text-base-600 dark:text-base-400"
-			role={problem ? 'alert' : undefined}
-		>
-			{problem ?? 'Runs your folder as it will run once published.'}
-		</p>
+		<div class="space-y-1 px-3 py-3 text-sm text-base-600 dark:text-base-400">
+			{#if problem}<p role="alert">{problem}</p>{/if}
+			{#if !problem || reads}<p>{disclosure}</p>{/if}
+		</div>
 	{/if}
 	<div bind:this={prompts}></div>
 </div>

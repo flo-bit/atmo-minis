@@ -7,7 +7,10 @@ SvelteKit 3, Svelte 5, TypeScript, Tailwind CSS 4, pnpm, Node 24, Cloudflare Wor
 - `@atmo-dev/kit`: UI, and from `@atmo-dev/kit/tiles` the sandboxed `TilePlayer`.
 - `@svelte-atproto/oauth`: server OAuth, sessions in a D1 database of their own.
 - `@atmo-dev/contrail`: an embedded index of the two record types in D1. No separate service.
-- `@dasl/tile-loader`: the tile runtime's loader, used directly only for the publish preview.
+- `@dasl/tile-loader`: the publish preview uses it directly. The mini-app page warms the same
+  first-party modules as Kit's `TilePlayer` on pointer entry or focus. Keep the imports in sync
+  with Kit's `createTileHost` and check for import side effects when upgrading. Only Play starts
+  the loader.
 
 ## Local development
 

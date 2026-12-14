@@ -5,7 +5,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const { remote, state } = vi.hoisted(() => ({
 	remote: (type: string) => (schema: unknown, run?: unknown) =>
 		Object.assign((run ?? schema) as object, { __: { type } }),
-	state: { written: 0, release: undefined as undefined | (() => void) }
+	state: {
+		written: 0,
+		release: undefined as undefined | (() => void),
+		reads: false,
+		playback: undefined as unknown
+	}
 }));
 vi.mock('$app/server', () => ({
 	command: remote('command'),
@@ -22,8 +27,14 @@ vi.mock('./server/repo.js', () => ({
 	viewer: () => ({ did: 'did:plc:bbbbbbbbbbbbbbbbbbbbbbbb' }),
 	viewerDid: () => 'did:plc:bbbbbbbbbbbbbbbbbbbbbbbb'
 }));
+vi.mock('./public-reads.js', () => ({
+	get publicReadsEnabled() {
+		return state.reads;
+	}
+}));
 vi.mock('./server/tiles.js', () => ({
 	getTile: async () => {
+		if (state.playback !== undefined) return state.playback;
 		// Held open by the test, so a second post can arrive meanwhile.
 		await new Promise<void>((resolve) => (state.release = resolve));
 		return { tile: {}, verdict: { action: 'allow' }, author: {}, labels: [] };
@@ -39,7 +50,7 @@ vi.mock('./server/post.js', () => ({
 }));
 
 import { env } from 'cloudflare:workers';
-import { postTile } from './apps.remote.js';
+import { checkPlayback, postTile } from './apps.remote.js';
 
 const limiter = { left: Infinity, keys: [] as string[] };
 (env as unknown as { API_LIMIT: unknown }).API_LIMIT = {
@@ -63,8 +74,35 @@ const status = (run: Promise<unknown>) =>
 
 beforeEach(() => {
 	state.written = 0;
+	state.playback = undefined;
+	state.reads = false;
 	limiter.left = Infinity;
 	limiter.keys.length = 0;
+});
+
+describe('moderated playback', () => {
+	const check = (warning?: string) => checkPlayback({ uri: input.uri, warning });
+	const tile = { cid: 'record', readManifestCid: 'manifest' };
+	const author = { did: 'did:plc:aaaaaaaaaaaaaaaaaaaaaaaa' };
+	it('only returns the pins when enabled and the current verdict permits playback', async () => {
+		state.playback = { tile, author, verdict: { action: 'allow' } };
+		expect(await status(check())).toBe(404);
+		state.reads = true;
+		expect(await check()).toEqual({ cid: 'record', manifestCid: 'manifest' });
+		for (const action of ['hide', 'cover']) {
+			state.playback = { tile, author, verdict: { action } };
+			expect(await status(check())).toBe(404);
+		}
+	});
+	it('refuses locked and newly changed warnings', async () => {
+		state.reads = true;
+		const verdict = { action: 'warn', warning: 'Sensitive', override: false };
+		state.playback = { tile, author, verdict };
+		expect(await status(check('Sensitive'))).toBe(404);
+		verdict.override = true;
+		expect(await status(check('Different'))).toBe(404);
+		expect(await status(check('Sensitive'))).toBe(200);
+	});
 });
 
 describe('posting, per account', () => {

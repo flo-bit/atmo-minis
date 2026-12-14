@@ -5,7 +5,9 @@
 	import { Button, Icon, Modal } from '@atmo-dev/kit';
 	import { TilePlayer, parseTilePointer } from '@atmo-dev/kit/tiles';
 	import { Copy as CopyIcon, Download, Flag, Pencil, Trash2 } from '@sketchyicons/svelte';
-	import { deleteTile } from '#lib/apps.remote.js';
+	import { checkPlayback, deleteTile } from '#lib/apps.remote.js';
+	import { publicReadsEnabled } from '#lib/public-reads.js';
+	import { publicReadHost } from '#lib/public-read-host.js';
 	import { reauthOf, signInAgain } from '#lib/auth.js';
 	import AppIcon from '#lib/components/AppIcon.svelte';
 	import Copy from '#lib/components/Copy.svelte';
@@ -23,7 +25,13 @@
 	let author = $derived(data.author);
 	let byline = $derived(author.handle ? `@${author.handle}` : author.did);
 	let authorHref = $derived(profilePath(author.handle ?? author.did));
-	let pointer = $derived(parseTilePointer(tile.uri));
+	let reads = $derived(publicReadsEnabled && tile.readManifestCid !== undefined);
+	let pointer = $derived(parseTilePointer(reads ? { uri: tile.uri, cid: tile.cid } : tile.uri));
+	let host = $derived.by(() => {
+		const warning = data.warning;
+		if (!reads || tile.readManifestCid === undefined) return tileHost;
+		return publicReadHost(tileHost, tile.readManifestCid, (uri) => checkPlayback({ uri, warning }));
+	});
 	let link = $derived(`${SITE_URL}${tilePath(tile.did, tile.rkey)}`);
 
 	// A labelled mini-app stays covered until the reader asks for it.
@@ -31,6 +39,22 @@
 	// The count was taken with the reader's install as it was when the page loaded.
 	let installed = $derived(isInstalled(tile.uri, data.installed));
 	let installs = $derived(Math.max(0, tile.installs + Number(installed) - Number(data.installed)));
+
+	// Warm only Kit's local modules. Play still creates the loader and starts resolution.
+	let warming = false;
+	function warmPlayer() {
+		if (warming) return;
+		warming = true;
+		void Promise.all([
+			import('@dasl/tile-loader'),
+			import('@dasl/tile-loader/at'),
+			import('@dasl/tile-loader/size'),
+			import('@dasl/tile-loader/link'),
+			import('@dasl/tile-loader/guard')
+		]).catch(() => {
+			warming = false;
+		});
+	}
 
 	const phone = new MediaQuery('max-width: 39.999rem');
 	let report = $state(false);
@@ -120,14 +144,24 @@
 		{#if pointer}
 			<!-- Nothing of the mini-app is loaded until Play is pressed; its picture is the CDN's. -->
 			<!-- The description is the page's: the player's card would only repeat it. -->
-			<TilePlayer
-				{pointer}
-				host={tileHost}
-				title={tile.name}
-				image={tile.screenshot ?? tile.icon}
-				author={{ did: author.did, handle: author.handle, href: authorHref }}
-				chrome={phone.current ? 62 : 0}
-			/>
+			<div role="presentation" onpointerenter={warmPlayer} onfocusin={warmPlayer}>
+				{#key reads ? `${tile.uri}:${tile.cid}:${tile.readManifestCid}` : tile.uri}
+					<TilePlayer
+						{pointer}
+						{host}
+						pin={reads}
+						title={tile.name}
+						image={tile.screenshot ?? tile.icon}
+						author={{ did: author.did, handle: author.handle, href: authorHref }}
+						chrome={phone.current ? 62 : 0}
+					/>
+				{/key}
+				{#if reads}
+					<p class="mt-2 text-sm text-base-600 dark:text-base-400">
+						Play can load public data. Your account isn’t shared.
+					</p>
+				{/if}
+			</div>
 		{/if}
 
 		<!-- Under the mini-app, as buttons that say what they do; what it says of itself below. -->

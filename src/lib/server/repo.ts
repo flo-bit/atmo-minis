@@ -20,7 +20,13 @@ export type Repo = {
 	list(collection: string, most?: number): Promise<Listed[]>;
 	get(collection: string, rkey: string): Promise<Listed | undefined>;
 	create(collection: string, record: Record<string, unknown>): Promise<Written>;
-	put(collection: string, rkey: string, record: Record<string, unknown>): Promise<Written>;
+	/** Replace only this version, or create only if absent (null). Undefined means a conflict. */
+	put(
+		collection: string,
+		rkey: string,
+		record: Record<string, unknown>,
+		swapRecord: string | null
+	): Promise<Written | undefined>;
 	remove(collection: string, rkey: string): Promise<void>;
 	/** As `application/octet-stream`, as atile uploads; answers with the server's own reference. */
 	upload(bytes: Uint8Array): Promise<unknown>;
@@ -135,14 +141,17 @@ export function viewer(): Repo {
 			if (!response.ok) refuse(response, 'createRecord', collection === POST ? 'post' : 'publish');
 			return { uri: response.data.uri, cid: response.data.cid };
 		},
-		async put(collection, rkey, record) {
+		async put(collection, rkey, record, swapRecord) {
 			const response = await call(() =>
 				client.post('com.atproto.repo.putRecord', {
-					input: { repo: did, collection: collection as Nsid, rkey, record },
+					input: { repo: did, collection: collection as Nsid, rkey, record, swapRecord },
 					signal: AbortSignal.timeout(20_000)
 				})
 			);
-			if (!response.ok) refuse(response, 'putRecord');
+			if (!response.ok) {
+				if (response.data?.error === 'InvalidSwap') return undefined;
+				refuse(response, 'putRecord');
+			}
 			return { uri: response.data.uri, cid: response.data.cid };
 		},
 		async remove(collection, rkey) {

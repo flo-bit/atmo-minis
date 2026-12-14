@@ -65,13 +65,13 @@ function sniff(bytes: Uint8Array) {
 	return 'application/octet-stream';
 }
 
-async function write(collection: string, rkey: string, value: Record<string, unknown> | null) {
+const put: Repo['put'] = async (collection, rkey, value, swapRecord) => {
 	const uri = `at://${MOCK_DID}/${collection}/${rkey}`;
-	const cid = value ? await manifestCid(value) : undefined;
-	if (value && cid) records.set(uri, { uri, cid, value });
-	else records.delete(uri);
-	return { uri, cid: cid ?? '' };
-}
+	const cid = await manifestCid(value);
+	if ((records.get(uri)?.cid ?? null) !== swapRecord) return undefined;
+	records.set(uri, { uri, cid, value });
+	return { uri, cid };
+};
 
 export function mockRepo(grants: MockGrant[]): Repo {
 	pinAuthor({ did: MOCK_DID, state: 'known', handle: 'you.test', labels: [] });
@@ -83,9 +83,14 @@ export function mockRepo(grants: MockGrant[]): Repo {
 				.reverse();
 		},
 		get: async (collection, rkey) => records.get(`at://${MOCK_DID}/${collection}/${rkey}`),
-		create: (collection, record) => write(collection, tid(), record),
-		put: (collection, rkey, record) => write(collection, rkey, record),
-		remove: async (collection, rkey) => void (await write(collection, rkey, null)),
+		async create(collection, record) {
+			const written = await put(collection, tid(), record, null);
+			if (!written) throw new Error('Duplicate mock record key');
+			return written;
+		},
+		put,
+		remove: async (collection, rkey) =>
+			void records.delete(`at://${MOCK_DID}/${collection}/${rkey}`),
 		async uploadImage(bytes) {
 			const cid = await fileCid(bytes);
 			const stored = { mimeType: sniff(bytes), size: bytes.length };

@@ -4,6 +4,7 @@ import { command, getRequestEvent, query } from '$app/server';
 import { parseTilePointer } from '@atmo-dev/kit/tiles-data';
 import { createTID } from '@svelte-atproto/oauth/helper';
 import * as v from 'valibot';
+import { editProtocols } from './publish/protocols.js';
 import {
 	PublishError,
 	buildManifest,
@@ -15,6 +16,7 @@ import { index, notify } from './server/contrail/runtime.js';
 import { NotAvailable, setInstall } from './server/installs.js';
 import { cardPicture, writePost } from './server/post.js';
 import { MOCK_DID } from './server/mock.js';
+import { publicReadsEnabled } from './public-reads.js';
 import { moreTiles as more } from './server/more.js';
 import { needsSignIn } from './server/reauth.js';
 import { viewer, viewerDid } from './server/repo.js';
@@ -103,6 +105,36 @@ export const uncover = query(tile, async (uri): Promise<Shown> => {
 	return card;
 });
 
+/** Recheck the page's moderation and both pins at Play, not just at preload time. */
+export const checkPlayback = command(
+	v.object({ uri: tile, warning: v.optional(v.pipe(v.string(), v.maxLength(1024))) }),
+	async ({ uri, warning }) => {
+		if (!publicReadsEnabled) error(404, 'Not found');
+		if (await pageLimited(getRequestEvent().getClientAddress()))
+			error(429, 'Too many at once. Try again in a minute.');
+		const { did, rkey } = parseTilePointer(uri)!;
+		const viewer = viewerDid();
+		const found = await getTile(await index(), did, rkey, {
+			signedIn: !!viewer,
+			choices: await readerChoices(viewer)
+		});
+		const decision = found?.verdict;
+		if (
+			!found?.tile.readManifestCid ||
+			!found.tile.cid ||
+			found.author.did !== did ||
+			!(
+				decision?.action === 'allow' ||
+				(decision?.action === 'warn' &&
+					(decision.override || viewer === did) &&
+					decision.warning === warning)
+			)
+		)
+			error(404, 'Mini-app not available.');
+		return { cid: found.tile.cid, manifestCid: found.tile.readManifestCid };
+	}
+);
+
 function build<T>(make: () => T): T {
 	try {
 		return make();
@@ -165,6 +197,8 @@ const blobRef = v.object({
 });
 
 const manifestInput = v.object({
+	// buildManifest validates the complete map without stripping sibling properties.
+	protocols: v.optional(v.unknown()),
 	name: v.pipe(v.string(), v.maxLength(1000)),
 	short_name: v.optional(v.pipe(v.string(), v.maxLength(400))),
 	description: v.optional(v.pipe(v.string(), v.maxLength(3000))),
@@ -194,13 +228,28 @@ const manifestInput = v.object({
  * there already, whose address (and so every install of it) stays the same.
  */
 export const publishTile = command(
-	v.object({ rkey: v.optional(v.pipe(v.string(), v.regex(RKEY))), manifest: manifestInput }),
+	v.object({
+		rkey: v.optional(v.pipe(v.string(), v.regex(RKEY))),
+		recordCid: v.optional(v.pipe(v.string(), v.regex(CID))),
+		manifest: manifestInput
+	}),
 	async (input) => {
 		const repo = viewer();
 		await mayPublish(repo);
-		const manifest = build(() => buildManifest(input.manifest));
+		// Never merge a stale form with a newer record, even on a metadata-only save.
+		const conflict = 'This mini-app changed or was deleted. Reload before editing it again.';
+		if (!!input.rkey !== !!input.recordCid) error(400, 'Reload the mini-app before saving.');
 		const before = input.rkey ? await repo.get(TILE, input.rkey) : undefined;
-		if (input.rkey && !before) error(404, 'Mini-app not found');
+		if (input.rkey && before?.cid !== input.recordCid) error(409, conflict);
+		const prior = before?.value.tile as { protocols?: unknown } | undefined;
+		const manifest = build(() =>
+			buildManifest({
+				...input.manifest,
+				protocols: editProtocols(prior?.protocols, input.manifest.protocols)
+			})
+		);
+		if (manifest.protocols?.atproto && !publicReadsEnabled)
+			error(400, 'Publishing mini-apps that read public data is disabled.');
 		const rkey = input.rkey ?? createTID();
 		// A change keeps the date it was first published: saving again does not make it new.
 		const first = Date.parse(String(before?.value.createdAt ?? ''));
@@ -208,7 +257,9 @@ export const publishTile = command(
 			manifest,
 			Number.isFinite(first) ? new Date(first) : undefined
 		);
-		const written = await repo.put(TILE, rkey, record);
+		// Only the PDS can atomically check for a change after the read above.
+		const written = await repo.put(TILE, rkey, record, input.recordCid ?? null);
+		if (!written) error(409, input.rkey ? conflict : 'This address is taken. Try again.');
 		await repo.changed([written.uri]);
 		return { uri: written.uri, did: repo.did, rkey };
 	}

@@ -1,3 +1,4 @@
+import { checkedProtocols, PublishError, type Protocols } from './protocols.js';
 import { encode } from '@atcute/cbor';
 import { CODEC_DCBOR, CODEC_RAW, create, toString } from '@atcute/cid';
 import { CID, MAX_FILES, MAX_FILE_BYTES, MAX_TILE_BYTES, TILE } from '../site.js';
@@ -15,6 +16,7 @@ export type SizingInput = Partial<
 >;
 
 export type Manifest = {
+	protocols?: Protocols;
 	name: string;
 	short_name?: string;
 	description?: string;
@@ -27,7 +29,7 @@ export type Manifest = {
 	resources: Record<string, Resource>;
 };
 
-export class PublishError extends Error {}
+export { PublishError };
 
 /** The CID of a file's bytes, as its blob has it (raw, SHA-256). */
 export async function fileCid(bytes: Uint8Array): Promise<string> {
@@ -68,11 +70,12 @@ const SIZING = ['width', 'height', 'minWidth', 'minHeight', 'maxWidth', 'maxHeig
 
 /**
  * A manifest as it is published, from what the form and the uploads gave: checked, with
- * nothing in it but the fields of the lexicon. Throws `PublishError` with a message for the
+ * only known fields and bounded protocol extensions. Throws `PublishError` with a message for the
  * author. Key order does not matter: the record is stored, and its CID computed, sorted.
  */
 export function buildManifest(input: {
 	name: unknown;
+	protocols?: unknown;
 	short_name?: unknown;
 	description?: unknown;
 	categories?: unknown;
@@ -83,6 +86,7 @@ export function buildManifest(input: {
 	theme_color?: unknown;
 	resources: unknown;
 }): Manifest {
+	const protocols = checkedProtocols(input.protocols);
 	const name = text(input.name, 1000, 100);
 	if (!name) throw new PublishError('Give it a name.');
 	if (!input.resources || typeof input.resources !== 'object' || Array.isArray(input.resources))
@@ -181,6 +185,7 @@ export function buildManifest(input: {
 	const theme = color(input.theme_color);
 	return {
 		name,
+		...(protocols && { protocols }),
 		...(short ? { short_name: short } : {}),
 		...(description ? { description } : {}),
 		...(categories.length ? { categories } : {}),

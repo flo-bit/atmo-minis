@@ -1,0 +1,14 @@
+{
+	"name": "Lately",
+	"sizing": { "width": 820, "height": 680 },
+	"protocols": {
+		"atproto": {
+			"scopes": [
+				"repo:app.bsky.actor.profile?action=read&repos=author&rkey=self",
+				"repo:app.bsky.feed.post?action=read&repos=author",
+				"repo:social.grain.photo?action=read&repos=author",
+				"repo:site.standard.document?action=read&repos=author"
+			]
+		}
+	}
+}

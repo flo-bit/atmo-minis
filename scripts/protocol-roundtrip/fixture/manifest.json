@@ -1,0 +1,7 @@
+{
+	"name": "Local profile",
+	"protocols": {
+		"atproto": { "scopes": ["repo:app.bsky.actor.profile?action=read&repos=author&rkey=self"] },
+		"example": { "nested": [true, null, 4] }
+	}
+}

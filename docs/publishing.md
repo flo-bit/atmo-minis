@@ -45,13 +45,17 @@ account.
 2. **A form**, filled in from a `manifest.json` or web app manifest in the folder: name, short
    name, description, category, icon, cover picture, size. Without an icon, one is made from
    the name's first letter. A cover can be a picture among the files, an upload, or taken from
-   the running preview.
+   the running preview. The manifest is optional. If present, it must be a valid JSON object;
+   correct any errors and select the folder again before publishing.
 3. **A preview** that runs the folder in the real runtime: our loading server
    (`load.atmotiles.party`), its throwaway origin, service worker and content policy, with the files
    handed over from the page's memory (`MemoryTileLoader`) instead of fetched from an account.
-   So a mini-app that needs the network fails in the preview as it will once published. What
-   differs: files are not checked against a record's CIDs, and nothing is on the author's
-   server yet. Kit's focus and scroll guards run on it as on a published one (a folder from
+   Files are not checked against a record's CIDs, and nothing is on the author's server yet.
+   With `VITE_PUBLIC_MINI_READS=1` at development or build time, the host can fetch declared
+   public records and cited images after **Run** or **Play**, without using the visitor's account.
+   A folder has no publisher, so only explicit DIDs work in [preview](field-preview.md).
+   Published playback can also bind `author` to the verified publisher. This does not grant
+   the mini-app general network access. Kit's focus and scroll guards run on it as on a published one (a folder from
    anywhere is a stranger's code), and it stops in a tab hidden for 30 seconds. Taking the cover from the preview uses the browser's tab capture cropped to the
    preview (Chromium only; the button is not shown elsewhere), because the frame is another
    origin's and cannot be read.
@@ -78,11 +82,18 @@ namespace 1005). Nothing is kept here.
 them (`/` for `index.html`, the URL pathname otherwise), content types from the same table
 (`mime-detect`), and `cid` the DRISL CID of `tile`. `publish.test.ts` builds the record for
 Florian's published "Pencil Marks" from its folder and gets the same record and CID. Where
-this app differs from atile: source maps are left out, the size limits are enforced, and the
-manifest holds only the lexicon's fields.
+this app differs from atile: source maps are left out and the size limits are enforced.
+The manifest can also include the experimental `protocols` extension, covered by its CID.
+[Public reads](connected-minis.md) require the opt-in above for publishing and editing.
+Unsupported declarations are rejected rather than dropped. An edit keeps existing protocol
+entries unless the replacement manifest explicitly supplies the same keys; unrelated safe
+entries are preserved without being executed.
 
-Updating keeps the record key and `createdAt`, so installs keep pointing at it. Deleting
-removes the record.
+Updating keeps the record key and `createdAt`, so installs keep pointing at it. The editor
+pins the original **record** CID, not the manifest CID. Save checks it against the current
+record and sends it as `swapRecord` to the account server. If another edit or deletion wins,
+copy any changes you want to keep, reload and reapply them to the latest version. There is
+no unconditional retry. Deleting removes the record.
 
 ## Posting to Bluesky
 

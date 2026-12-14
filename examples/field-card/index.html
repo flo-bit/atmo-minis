@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>Field card</title>
+		<style>
+			body {
+				margin: 0;
+				padding: clamp(18px, 5vw, 32px);
+				background: #fafafa;
+				color: #27272a;
+				font:
+					15px/1.48 system-ui,
+					sans-serif;
+				overflow-wrap: anywhere;
+			}
+			header {
+				display: flex;
+				align-items: center;
+				gap: 16px;
+			}
+			img {
+				border-radius: 50%;
+				object-fit: cover;
+			}
+			h1 {
+				margin: 0;
+				font:
+					500 36px/1.15 Georgia,
+					serif;
+				letter-spacing: -0.03em;
+			}
+			p {
+				margin: 6px 0 0;
+			}
+			header p {
+				color: #52525b;
+			}
+			h2 {
+				font-size: 15px;
+				margin: 26px 0 8px;
+			}
+			article {
+				border-top: 1px solid #e4e4e7;
+				padding: 12px 0;
+			}
+			time {
+				color: #c2410c;
+				font-size: 13px;
+				font-weight: 550;
+			}
+		</style>
+	</head>
+	<body>
+		<main aria-live="polite">
+			<header>
+				<img hidden width="68" height="68" alt="" />
+				<div>
+					<h1>Field card</h1>
+					<p>Loading public profile…</p>
+				</div>
+			</header>
+			<section hidden><h2>Recent posts</h2></section>
+		</main>
+		<script type="module">
+			const bio = document.querySelector('p');
+			const feed = document.querySelector('section');
+			const image = document.querySelector('img');
+			async function load() {
+				const api = await import('/.well-known/web-tiles/atproto.js');
+				const {
+					params: { repo }
+				} = await new Promise((resolve) => {
+					api.addContextHandler(resolve);
+					api.listen();
+				});
+				const profile = await api.getRecord({
+					repo,
+					collection: 'app.bsky.actor.profile',
+					rkey: 'self'
+				});
+				if (profile.result !== 'ready') throw Error();
+				const { uri, value } = profile.value;
+				const [avatar, posts] = await Promise.all([
+					value.avatar ? api.getBlob({ uri, cid: value.avatar.ref.$link }) : null,
+					api.listRecords({ repo, collection: 'app.bsky.feed.post', limit: 3 })
+				]);
+				return { value, avatar, posts };
+			}
+			try {
+				const { value, avatar, posts } = await Promise.race([
+					load(),
+					new Promise((_, reject) => setTimeout(reject, 20000))
+				]);
+				document.querySelector('h1').textContent = value.displayName;
+				bio.textContent = value.description?.split('\n')[0] || '';
+				if (avatar?.result === 'ready') {
+					const url = URL.createObjectURL(avatar.value);
+					image.onload = () => {
+						image.hidden = false;
+						URL.revokeObjectURL(url);
+					};
+					image.onerror = () => URL.revokeObjectURL(url);
+					image.src = url;
+				}
+				feed.hidden = false;
+				if (posts.result !== 'ready') feed.append('Posts unavailable.');
+				else if (!posts.value.records.length) feed.append('No posts yet.');
+				else
+					for (const { value: post } of posts.value.records) {
+						const row = document.createElement('article');
+						const date = document.createElement('time');
+						date.dateTime = post.createdAt;
+						date.textContent = new Date(post.createdAt).toLocaleDateString('en', {
+							month: 'short',
+							day: 'numeric',
+							year: 'numeric'
+						});
+						const text = document.createElement('p');
+						text.textContent = post.text || 'Media post';
+						row.append(date, text);
+						feed.append(row);
+					}
+			} catch {
+				bio.textContent = 'Public profile unavailable.';
+			}
+		</script>
+	</body>
+</html>

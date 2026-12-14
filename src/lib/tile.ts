@@ -130,6 +130,8 @@ export type LibraryEntry = Listed | Unavailable;
 export const isUnavailable = (entry: LibraryEntry): entry is Unavailable => 'unavailable' in entry;
 
 export type TileDetail = TileCard & {
+	/** Only on a declared participant. Null means the MASL lacks a usable manifest pin. */
+	readManifestCid?: string | null;
 	screenshots: { url: string; label?: string }[];
 	sizing?: Sizing;
 	files: number;
@@ -204,6 +206,9 @@ export function tileDetail(row: TileRow): TileDetail | null {
 			...(label ? { label } : {})
 		})),
 		...(sizing ? { sizing } : {}),
+		...(object(tile.protocols)?.atproto !== undefined && {
+			readManifestCid: typeof record?.cid === 'string' && CID.test(record.cid) ? record.cid : null
+		}),
 		files: entries.length,
 		...(shots[0] ? { preview: imageUrl(row.did, shots[0].cid, 'feed_thumbnail', 'jpeg') } : {})
 	};
@@ -213,7 +218,7 @@ export function tileCard(row: TileRow): TileCard | null {
 	const detail = tileDetail(row);
 	if (!detail) return null;
 	// eslint-disable-next-line @typescript-eslint/no-unused-vars
-	const { screenshots, sizing, files, preview, ...card } = detail;
+	const { screenshots, sizing, files, preview, readManifestCid, ...card } = detail;
 	return card;
 }
 

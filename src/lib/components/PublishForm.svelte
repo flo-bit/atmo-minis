@@ -1,11 +1,14 @@
 <script lang="ts" module>
+	import { editProtocols, type Protocols } from '../publish/protocols.js';
 	import type { BlobRef } from '../publish/record.js';
 
 	/** A published mini-app being changed: its record as the account has it. */
 	export type Existing = {
 		did: string;
 		rkey: string;
+		recordCid: string;
 		tile: {
+			protocols?: Protocols;
 			name?: string;
 			short_name?: string;
 			description?: string;
@@ -26,6 +29,7 @@
 	import { Camera, FolderOpen, ImagePlus } from '@sketchyicons/svelte';
 	import { existingBlobs, haveBlob, publishTile } from '../apps.remote.js';
 	import { reauthOf, signInAgain } from '../auth.js';
+	import { publicReadsEnabled } from '../public-reads.js';
 	import { selectFiles } from '../publish/files.js';
 	import { fromDrop, fromInput, type Source } from '../publish/folder.js';
 	import { MANIFEST_NAMES, parseManifest } from '../publish/manifest.js';
@@ -38,9 +42,15 @@
 
 	let {
 		canPublish,
+		previewOnly = false,
 		canPost = true,
-		existing
-	}: { canPublish: boolean; canPost?: boolean; existing?: Existing } = $props();
+		existing: initial
+	}: {
+		previewOnly?: boolean;
+		canPublish: boolean;
+		canPost?: boolean;
+		existing?: Existing;
+	} = $props();
 
 	type Picture = { src: string; sizes?: string; purpose?: string; label?: string };
 	type Upload = { bytes: Uint8Array; type: string; url: string };
@@ -71,8 +81,11 @@
 	const OWN = 'upload';
 	const GENERATED = /^\/atmo-(?:icon|cover)(?:-\d+)?\.[a-z]+$/;
 
+	// Keep the form and its original record pin together across page data refreshes.
 	// svelte-ignore state_referenced_locally
+	const existing = initial;
 	const start = existing?.tile;
+	let protocols = $state.raw(start?.protocols);
 	let sources = $state.raw<Source[]>();
 	let selection = $derived(sources ? selectFiles(sources) : undefined);
 	let reading = $state(false);
@@ -166,14 +179,15 @@
 
 	async function take(read: () => Promise<Source[]>) {
 		if (reading || busy) return;
+		preview?.stop();
 		reading = true;
 		dropProblem = '';
 		try {
 			const found = await read();
 			if (!found.length) throw new Error('Nothing was found in there.');
+			await prefill(found);
 			sources = found;
 			done.clear();
-			await prefill(found);
 		} catch (cause) {
 			dropProblem = cause instanceof Error ? cause.message : 'That could not be read.';
 		} finally {
@@ -185,10 +199,14 @@
 	async function prefill(found: Source[]) {
 		const keys = new Set(selectFiles(found).files.map((file) => file.resource));
 		const manifest = MANIFEST_NAMES.map((path) => found.find((s) => s.path === path)).find(Boolean);
-		const said =
-			manifest && manifest.size < 1_000_000
-				? parseManifest(new TextDecoder().decode(await manifest.read()), keys)
-				: {};
+		if (manifest && manifest.size >= 1_000_000) throw Error('Use a manifest smaller than 1 MB.');
+		const json = manifest
+			? new TextDecoder('utf-8', { fatal: true }).decode(await manifest.read())
+			: undefined;
+		const said = parseManifest(json, keys);
+		const next = editProtocols(start?.protocols, said.protocols);
+		if (next?.atproto && !publicReadsEnabled) throw new Error('Public data reads are disabled.');
+		protocols = next;
 		name ||= said.name ?? '';
 		shortName ||= said.short_name ?? '';
 		description ||= said.description ?? '';
@@ -283,6 +301,7 @@
 	let total = $state({ files: 0, bytes: 0 });
 	let problem = $state('');
 	let failed = $state(false);
+	let stale = $state(false);
 
 	/** A number field holds text, a number or nothing, depending on who last wrote it. */
 	const pixels = (value: unknown) => {
@@ -297,13 +316,17 @@
 	};
 
 	let ready = $derived(
-		!!name.trim() &&
+		!previewOnly &&
+			!stale &&
+			!reading &&
+			!dropProblem &&
+			!!name.trim() &&
 			(selection ? !selection.problems.length : !!existing) &&
 			entries.some((entry) => entry.resource === '/')
 	);
 
 	async function publish() {
-		if (busy || !ready) return;
+		if (!canPublish || busy || !ready) return;
 		busy = true;
 		problem = '';
 		failed = false;
@@ -359,7 +382,9 @@
 			}
 			const written = await publishTile({
 				rkey: existing?.rkey,
+				recordCid: existing?.recordCid,
 				manifest: {
+					protocols,
 					name,
 					short_name: shortName || undefined,
 					description: description || undefined,
@@ -384,6 +409,7 @@
 			});
 		} catch (cause) {
 			failed = true;
+			stale = !!existing && (cause as { status?: number })?.status === 409;
 			uploaded = done.size > 0;
 			reauth = reauthOf(cause);
 			problem =
@@ -438,7 +464,7 @@
 	</div>
 {/snippet}
 
-{#if !canPublish}
+{#if !canPublish && !previewOnly}
 	<div class="flex max-w-xl flex-col items-start gap-4">
 		<Button loading={signingIn} onclick={again}>Sign in again to publish</Button>
 		{#if problem}<p role="alert" class="text-sm text-red-700 dark:text-red-400">{problem}</p>{/if}
@@ -527,7 +553,7 @@
 				</div>
 			{/if}
 
-			{#if selection || existing}
+			{#if !previewOnly && (selection || existing)}
 				<form
 					class="flex flex-col gap-5"
 					onsubmit={(event) => {
@@ -620,11 +646,13 @@
 					{#if problem && !reauth}
 						<p role="alert" class="text-sm text-red-700 dark:text-red-400">
 							{problem}
-							{#if failed && uploaded}What was uploaded is kept.{/if}
+							{#if failed && uploaded && !stale}What was uploaded is kept.{/if}
 						</p>
 					{/if}
 					<div class="flex items-center gap-3">
-						{#if reauth}
+						{#if stale}
+							<Button type="button" onclick={() => location.reload()}>Reload</Button>
+						{:else if reauth}
 							<Button loading={signingIn} onclick={again}>{reauth.message}</Button>
 						{:else}
 							<Button type="submit" loading={busy} disabled={!ready}>
@@ -639,9 +667,10 @@
 			{/if}
 		</div>
 
-		{#if selection && sources && !selection.problems.length}
+		{#if !reading && !dropProblem && selection && sources && !selection.problems.length}
 			<div class="lg:sticky lg:top-6">
 				<Preview
+					{protocols}
 					bind:this={preview}
 					bind:running={previewRunning}
 					name={name || 'Preview'}

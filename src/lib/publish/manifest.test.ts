@@ -60,10 +60,17 @@ describe('filling in the form from a manifest in the folder', () => {
 		expect(prefill).not.toHaveProperty('start_url');
 	});
 
-	it('takes nothing from what is not a manifest', () => {
-		expect(parseManifest('not json', files)).toEqual({});
-		expect(parseManifest('[]', files)).toEqual({});
-		expect(parseManifest('null', files)).toEqual({});
+	it('allows a folder without any manifest file', () => {
+		expect(parseManifest(undefined, files)).toEqual({});
+	});
+
+	it.each(['', 'not json', '{"protocols":{"atproto":{"scopes":[]}},}', '[]', 'null'])(
+		'rejects a present but invalid manifest: %j',
+		(json) => expect(() => parseManifest(json, files)).toThrow(/manifest/i)
+	);
+
+	it('allows a manifest with no declarations and ignores invalid optional metadata', () => {
+		expect(parseManifest('{}', files)).not.toHaveProperty('protocols');
 		expect(
 			parseManifest('{"name": 5, "icons": "x", "sizing": {"width": -1}}', files).name
 		).toBeUndefined();
