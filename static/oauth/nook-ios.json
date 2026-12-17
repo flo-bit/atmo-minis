@@ -1,0 +1,12 @@
+{
+  "client_id": "https://apps.atmo.tools/oauth/nook-ios.json",
+  "client_name": "Nook",
+  "client_uri": "https://apps.atmo.tools",
+  "application_type": "native",
+  "redirect_uris": ["tools.atmo.apps:/oauth"],
+  "scope": "atproto space:tools.atmo.nook.home?collection=tools.atmo.nook.layout&action=read_self&manage=create&manage=update space:tools.atmo.nook.home?authority=*&collection=*&action=read&action=create&action=update&action=delete blob:*/*",
+  "grant_types": ["authorization_code", "refresh_token"],
+  "response_types": ["code"],
+  "token_endpoint_auth_method": "none",
+  "dpop_bound_access_tokens": true
+}
