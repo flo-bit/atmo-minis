@@ -1,3 +1,11 @@
+# ws below 8.23.4 has open denial-of-service advisories (GHSA-rx28-c24h-x234,
+# GHSA-w7p6-25gg-jppr, GHSA-8862-65x6-997w, GHSA-25qv-j4h4-x525). These parents pin ws
+# exactly, so only an override moves them. Remove a line once every installed version of
+# that parent pins ws 8.23.4 or later: read the parent's own manifest, the lock shows the
+# overridden edge.
+overrides:
+  'miniflare>ws': 8.23.4
+  '@cloudflare/vite-plugin>ws': 8.23.4
 allowBuilds:
   esbuild: true
   workerd: true
