@@ -27,16 +27,21 @@ import PostButton from './PostButton.svelte';
 
 const did = 'did:plc:aaaaaaaaaaaaaaaaaaaaaaaa';
 const tile = { did, rkey: '3aaa', name: 'Paper Aces', description: 'Fly a paper plane.' };
-const viewer = (canPost: boolean) => ({
-	did: 'did:plc:bbbbbbbbbbbbbbbbbbbbbbbb',
+const viewer = (canPost: boolean, did = 'did:plc:bbbbbbbbbbbbbbbbbbbbbbbb') => ({
+	did,
 	handle: 'me.test',
 	canPost
 });
-const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
+const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
+const connection = (on: boolean) => {
+	onLine.mockReturnValue(on);
+	window.dispatchEvent(new Event(on ? 'online' : 'offline'));
+};
 
-it('fetches the composer for someone about to post, and not offline', async () => {
+it('fetches the composer for someone who may post, before they do, and not offline', async () => {
 	const { rerender } = await render(PostButton, { tile, viewer: viewer(false) });
 	const button = page.getByRole('button', { name: 'Post to Bluesky' });
+	const dialog = page.getByRole('dialog');
 
 	// Signed in without posting: there is no composer to open.
 	await button.click();
@@ -45,33 +50,34 @@ it('fetches the composer for someone about to post, and not offline', async () =
 	expect(composer.asked).not.toHaveBeenCalled();
 
 	// Offline: says so, and has asked for nothing.
+	connection(false);
 	await rerender({ viewer: viewer(true) });
-	online.mockReturnValue(false);
 	(button.element() as HTMLElement).focus();
 	await userEvent.keyboard('{Enter}');
 	const retry = page.getByRole('button', { name: 'Try again' });
 	await expect.element(retry).toHaveFocus();
 	expect(composer.asked).not.toHaveBeenCalled();
 
-	// Back online: the button says it is opening, and keeps the focus.
-	online.mockReturnValue(true);
+	// Back online it is asked for by itself. The button says it is opening, and keeps the focus.
+	connection(true);
+	await vi.waitFor(() => expect(composer.asked).toHaveBeenCalledOnce());
 	await userEvent.keyboard('{Enter}');
 	const opening = page.getByRole('button', { name: 'Opening…' });
 	await expect.element(opening).toHaveFocus();
 	await expect.element(opening).toHaveAttribute('aria-busy', 'true');
 
-	// The permission is gone by the time it is here: signing in again is offered instead.
-	await rerender({ viewer: viewer(false) });
+	// Another account by the time it is here: it did not ask, and nothing opens.
+	await rerender({ viewer: viewer(true, 'did:plc:cccccccccccccccccccccccc') });
+	await expect.element(button).toBeVisible();
 	composer.arrive();
-	await expect.element(page.getByRole('button', { name: 'Sign in again' })).toBeVisible();
-	await page.getByRole('button', { name: 'Cancel' }).click();
+	await composer.arrived;
+	await new Promise((resolve) => setTimeout(resolve, 200));
+	await expect.element(dialog).not.toBeInTheDocument();
 
-	// It is here: opens at once, takes the focus and gives it back.
-	await rerender({ viewer: viewer(true) });
-	online.mockReturnValue(false);
+	// It is here: opens offline too, takes the focus and gives it back.
+	connection(false);
 	(button.element() as HTMLElement).focus();
 	await userEvent.keyboard('{Enter}');
-	const dialog = page.getByRole('dialog');
 	await vi.waitFor(() => expect(dialog.element().contains(document.activeElement)).toBe(true));
 	await expect.element(dialog.getByText('Paper Aces').first()).toBeVisible();
 	await dialog.getByRole('button', { name: 'Cancel' }).click();

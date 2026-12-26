@@ -5,7 +5,8 @@
 	import type { TileDetail } from '../tile.js';
 
 	// Kit's composer with a mini-app's name, link and card. Only `PostButton` uses it, by dynamic
-	// import: its text editor is nearly as much script as the rest of a page, and most readers never post.
+	// import, for accounts that may post: its text editor is nearly as much script as the rest of
+	// a page.
 	let {
 		open = $bindable(false),
 		tile,

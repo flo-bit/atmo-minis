@@ -1,13 +1,20 @@
 <script module lang="ts">
-	// Fetched once for all buttons, by whoever is about to post (see PostComposer.svelte).
+	// Fetched once for all buttons (see PostComposer.svelte).
 	let Composer = $state.raw<typeof import('./PostComposer.svelte').default>();
+	/** Times it was asked for and did not come. */
+	let failures = $state(0);
 	let fetching: Promise<void> | undefined;
 
 	async function fetchComposer() {
-		// Nothing is asked for offline: WebKit remembers a failed import, and would not ask again.
-		if (!navigator.onLine) throw new Error('Offline');
-		Composer = (await import('./PostComposer.svelte')).default;
+		// Nothing is asked for offline: WebKit remembers what failed (see `stuck`).
+		if (Composer || !navigator.onLine) return;
+		try {
+			Composer = (await import('./PostComposer.svelte')).default;
+		} catch {
+			failures++;
+		}
 	}
+	/** Settles either way: `Composer` is there or it is not. */
 	function loadComposer() {
 		return (fetching ??= fetchComposer().finally(() => (fetching = undefined)));
 	}
@@ -15,6 +22,7 @@
 
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import { online } from 'svelte/reactivity/window';
 	import { replaceState } from '$app/navigation';
 	import { page } from '$app/state';
 	import { Button, Icon, Modal, type ComposerContent } from '@atmo-dev/kit';
@@ -23,7 +31,7 @@
 	import { postTile } from '../apps.remote.js';
 	import { reauthOf, signInAgain } from '../auth.js';
 	import { facetsFor, postText, type Facet } from '../post.js';
-	import { tileUri } from '../site.js';
+	import { tilePath, tileUri } from '../site.js';
 	import type { TileDetail } from '../tile.js';
 
 	// "Post to Bluesky" for a mini-app: Kit's composer, with the name, the link and its card. An
@@ -44,6 +52,8 @@
 
 	let open = $state(false);
 	let opening = $state(false);
+	/** The composer was asked for and is not here: a dialog says so. */
+	let missing = $state(false);
 	// Back from signing in again for posting: the composer opens, once, unless sign-in failed.
 	onMount(() => {
 		if (!page.url.searchParams.has('post')) return;
@@ -60,27 +70,45 @@
 		`https://bsky.app/intent/compose?text=${encodeURIComponent(postText(tile))}`
 	);
 
-	function warm() {
-		if (allowed && !Composer) loadComposer().catch(() => {});
-	}
+	// Once a file of the composer failed, WebKit fails it for as long as the page is open, without
+	// asking the server again. A second failure offers a fresh page, which opens the composer.
+	let stuck = $derived(failures > 1 && online.current !== false);
+	let afresh = $derived(`${tilePath(tile.did, tile.rkey)}?post=1`);
+
+	// Fetched as soon as the page is alive, for whoever may post: a post can then be written
+	// offline too. Tried again when the connection is back.
+	$effect(() => {
+		if (!allowed) missing = false;
+		else if (online.current !== false) void loadComposer();
+	});
+
+	// What was asked for one mini-app, by one account, does not open for another, nor after leaving.
+	let asked = 0;
+	let whose = $derived(`${viewer.did} ${tileUri(tile.did, tile.rkey)}`);
+	$effect(() => {
+		void whose;
+		return () => {
+			asked++;
+			opening = missing = false;
+		};
+	});
 
 	async function show() {
 		if (opening) return;
 		if (allowed && !Composer) {
-			const uri = tileUri(tile.did, tile.rkey);
+			const mine = ++asked;
 			opening = true;
-			// Without it, what opens says so and offers to try again.
-			await loadComposer().catch(() => {});
+			await loadComposer();
+			if (mine !== asked) return;
 			opening = false;
-			// Another mini-app's page by now: it was not asked for there.
-			if (uri !== tileUri(tile.did, tile.rkey)) return;
 		}
-		open = true;
+		if (allowed && !Composer) missing = true;
+		else open = true;
 	}
 
 	function retry() {
 		// Closed first, so that the focus is back on the button when the composer takes it.
-		open = false;
+		missing = false;
 		void show();
 	}
 
@@ -128,31 +156,30 @@
 </script>
 
 <!-- Not disabled while it opens: that would drop the keyboard's focus. -->
-<Button
-	{size}
-	variant={size ? 'primary' : 'secondary'}
-	aria-busy={opening}
-	onpointerenter={warm}
-	onfocus={warm}
-	onclick={show}
->
+<Button {size} variant={size ? 'primary' : 'secondary'} aria-busy={opening} onclick={show}>
 	{#if !size}<Icon img={MessageCircle} size={18} />{/if}
 	{opening ? 'Opening…' : posted ? 'Posted' : label}
 </Button>
 
-{#if allowed && Composer}
-	<Composer bind:open {tile} {viewer} onsubmit={submit} />
-{:else if allowed}
-	<Modal
-		bind:open
-		title="Post to Bluesky"
-		description="The composer didn’t load. Check your connection and try again."
-	>
-		<div class="flex justify-end gap-2">
-			<Button variant="ghost" href={elsewhere} target="_blank" rel="noopener">Open Bluesky</Button>
+<Modal
+	bind:open={missing}
+	title="Post to Bluesky"
+	description={stuck
+		? 'The composer didn’t load. Reload the page to try again. A running mini-app will stop.'
+		: 'The composer didn’t load. Check your connection and try again.'}
+>
+	<div class="flex justify-end gap-2">
+		<Button variant="ghost" href={elsewhere} target="_blank" rel="noopener">Open Bluesky</Button>
+		{#if stuck}
+			<Button data-autofocus href={afresh} data-sveltekit-reload>Reload page</Button>
+		{:else}
 			<Button data-autofocus onclick={retry}>Try again</Button>
-		</div>
-	</Modal>
+		{/if}
+	</div>
+</Modal>
+
+{#if allowed}
+	{#if Composer}<Composer bind:open {tile} {viewer} onsubmit={submit} />{/if}
 {:else}
 	<Modal bind:open title="Post to Bluesky" description="Posting isn’t enabled for this sign-in.">
 		{#if problem}<p role="alert" class="mb-3 text-sm text-red-700 dark:text-red-400">
