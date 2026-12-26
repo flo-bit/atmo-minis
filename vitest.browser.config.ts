@@ -13,28 +13,36 @@ const fixture = (path: string) =>
 // The composer as two files, as a build makes several of it: the second fails, as with a lost
 // connection, until it is served.
 const composer = '/src/test/browser/composer/nested.ts';
+const COMPOSER_ROOT = '**/components/PostComposer.svelte*';
+const COMPOSER_NESTED = `**${composer}*`;
 let failed = 0;
 const failComposer: BrowserCommand<[]> = async ({ context }) => {
 	failed = 0;
-	await context.route('**/components/PostComposer.svelte*', (route) =>
+	await context.route(COMPOSER_ROOT, (route) =>
 		route.fulfill({
 			contentType: 'text/javascript',
 			body: `export { default } from '${composer}';`
 		})
 	);
-	await context.route(`**${composer}*`, (route) => {
+	await context.route(COMPOSER_NESTED, (route) => {
 		failed++;
 		return route.abort();
 	});
 };
 const composerFailures: BrowserCommand<[]> = () => failed;
-const serveComposer: BrowserCommand<[]> = ({ context }) => context.unroute(`**${composer}*`);
+const serveComposer: BrowserCommand<[]> = ({ context }) => context.unroute(COMPOSER_NESTED);
+/** The real composer again: spec files can share the browser context. */
+const restoreComposer: BrowserCommand<[]> = async ({ context }) => {
+	await context.unroute(COMPOSER_ROOT);
+	await context.unroute(COMPOSER_NESTED);
+};
 
 declare module 'vitest/browser' {
 	interface BrowserCommands {
 		failComposer: () => Promise<void>;
 		composerFailures: () => Promise<number>;
 		serveComposer: () => Promise<void>;
+		restoreComposer: () => Promise<void>;
 	}
 }
 
@@ -78,7 +86,7 @@ export default defineConfig({
 				// WebKit alone keeps a failed import: what is about that runs there too.
 				{ browser: 'webkit', include: ['src/**/*.stuck.browser.spec.ts'] }
 			],
-			commands: { failComposer, composerFailures, serveComposer },
+			commands: { failComposer, composerFailures, serveComposer, restoreComposer },
 			headless: true,
 			viewport: { width: 1280, height: 900 }
 		}

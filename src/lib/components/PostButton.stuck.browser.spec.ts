@@ -1,4 +1,4 @@
-import { expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { commands, page, server, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 
@@ -24,6 +24,9 @@ const press = async (button: ReturnType<typeof page.getByRole>) => {
 	await userEvent.keyboard('{Enter}');
 };
 const viewer = { did: 'did:plc:bbbbbbbbbbbbbbbbbbbbbbbb', handle: 'me.test', canPost: true };
+
+// Also when the test fails: the next spec file may share the browser context.
+afterEach(() => commands.restoreComposer());
 
 it('offers a fresh page once a file of the composer keeps failing', async () => {
 	await commands.failComposer();
