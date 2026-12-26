@@ -114,3 +114,13 @@ to signed-in readers only (`!no-unauthenticated`), is refused by the server too.
 time for an account in an isolate, and 60 a minute (`API_LIMIT`, key `post:{did}`). With posting
 switched off at sign-in, the button opens "Sign in again", which comes back with the composer
 open (`?post=1`, then taken off the address).
+
+The composer (`src/lib/components/PostComposer.svelte`) is a dynamic import: its text editor is
+nearly as much script as the rest of a page. It is fetched once, as soon as the button is on a
+live page for an account that may post, so a post can also be written offline and sent later.
+Nobody else downloads it. Offline nothing is requested; it is tried again when the connection is
+back. If it did not arrive, a dialog offers to try again, or to write the post on Bluesky, where
+it has no pointer to the mini-app. WebKit fails a file that failed once for as long as the page
+is open, so after a second failure the dialog offers to reload the page instead, which comes back
+with the composer open (`?post=1`). `pnpm test:built` checks that no page loads the editor up
+front.
