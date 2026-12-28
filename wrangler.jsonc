@@ -21,8 +21,8 @@
 		{
 			// The index of mini-apps and installs. Rebuilt from the network at any time.
 			"binding": "DB",
-			"database_name": "atmo-apps-index",
-			"database_id": "4c38204e-fe5d-4422-b655-1a783b3dce9a"
+			"database_name": "atmo-apps-index-20261228",
+			"database_id": "faf08af6-fccd-4596-9780-2f1e8ae0c740"
 		},
 		{
 			// Sign-in sessions, and nothing else (see @svelte-atproto/oauth, "Sessions in D1").
